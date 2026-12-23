@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:sentry_flutter/sentry_flutter.dart';
 import '../config/api_config.dart';
 
 /// Thin wrapper so callers can use `.data` like they did with Dio.
@@ -50,11 +49,6 @@ class ApiService {
     final body = res.body.isNotEmpty ? jsonDecode(res.body) : null;
     if (res.statusCode >= 400) {
       final message = body?['error'] ?? 'Request failed: ${res.statusCode}';
-      if (res.statusCode >= 500) {
-        Sentry.logger.fmt.error('API server error %s: %s', [res.statusCode, message]);
-      } else {
-        Sentry.logger.warn('API client error ${res.statusCode}: $message');
-      }
       if (_isSessionExpired(res, message)) onSessionExpired?.call();
       throw ApiException(res.statusCode, message.toString());
     }
@@ -66,19 +60,10 @@ class ApiService {
     final uri = Uri.parse(ApiConfig.endpoint(path)).replace(
         queryParameters:
             queryParams?.map((k, v) => MapEntry(k, v.toString())));
-    try {
-      final res = await _client
-          .get(uri, headers: _headers)
-          .timeout(const Duration(seconds: 10));
-      return _parse(res);
-    } catch (e, st) {
-      // 4xx (e.g. 404 "Product not found" on barcode lookup) are expected
-      // and handled by callers — don't report them as Sentry issues.
-      if (e is! Exception || (e is ApiException && e.statusCode < 500)) rethrow;
-      Sentry.logger.fmt.error('GET %s failed: %s', [path, e]);
-      await Sentry.captureException(e, stackTrace: st);
-      rethrow;
-    }
+    final res = await _client
+        .get(uri, headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    return _parse(res);
   }
 
   /// [timeout] defaults to 10s; pass a longer one for slow endpoints such as
@@ -86,78 +71,42 @@ class ApiService {
   Future<ApiResponse> post(String path,
       {dynamic data, Duration timeout = const Duration(seconds: 10)}) async {
     final uri = Uri.parse(ApiConfig.endpoint(path));
-    try {
-      final res = await _client
-          .post(uri,
-              headers: _headers,
-              body: data != null ? jsonEncode(data) : null)
-          .timeout(timeout);
-      return _parse(res);
-    } catch (e, st) {
-      // 4xx (e.g. 404 "Product not found" on barcode lookup) are expected
-      // and handled by callers — don't report them as Sentry issues.
-      if (e is! Exception || (e is ApiException && e.statusCode < 500)) rethrow;
-      Sentry.logger.fmt.error('POST %s failed: %s', [path, e]);
-      await Sentry.captureException(e, stackTrace: st);
-      rethrow;
-    }
+    final res = await _client
+        .post(uri,
+            headers: _headers,
+            body: data != null ? jsonEncode(data) : null)
+        .timeout(timeout);
+    return _parse(res);
   }
 
   Future<ApiResponse> put(String path, {dynamic data}) async {
     final uri = Uri.parse(ApiConfig.endpoint(path));
-    try {
-      final res = await _client
-          .put(uri,
-              headers: _headers,
-              body: data != null ? jsonEncode(data) : null)
-          .timeout(const Duration(seconds: 10));
-      return _parse(res);
-    } catch (e, st) {
-      // 4xx (e.g. 404 "Product not found" on barcode lookup) are expected
-      // and handled by callers — don't report them as Sentry issues.
-      if (e is! Exception || (e is ApiException && e.statusCode < 500)) rethrow;
-      Sentry.logger.fmt.error('PUT %s failed: %s', [path, e]);
-      await Sentry.captureException(e, stackTrace: st);
-      rethrow;
-    }
+    final res = await _client
+        .put(uri,
+            headers: _headers,
+            body: data != null ? jsonEncode(data) : null)
+        .timeout(const Duration(seconds: 10));
+    return _parse(res);
   }
 
   Future<ApiResponse> patch(String path, {dynamic data}) async {
     final uri = Uri.parse(ApiConfig.endpoint(path));
-    try {
-      final res = await _client
-          .patch(uri,
-              headers: _headers,
-              body: data != null ? jsonEncode(data) : null)
-          .timeout(const Duration(seconds: 10));
-      return _parse(res);
-    } catch (e, st) {
-      // 4xx (e.g. 404 "Product not found" on barcode lookup) are expected
-      // and handled by callers — don't report them as Sentry issues.
-      if (e is! Exception || (e is ApiException && e.statusCode < 500)) rethrow;
-      Sentry.logger.fmt.error('PATCH %s failed: %s', [path, e]);
-      await Sentry.captureException(e, stackTrace: st);
-      rethrow;
-    }
+    final res = await _client
+        .patch(uri,
+            headers: _headers,
+            body: data != null ? jsonEncode(data) : null)
+        .timeout(const Duration(seconds: 10));
+    return _parse(res);
   }
 
   Future<ApiResponse> delete(String path, {dynamic data}) async {
     final uri = Uri.parse(ApiConfig.endpoint(path));
-    try {
-      final res = await _client
-          .delete(uri,
-              headers: _headers,
-              body: data != null ? jsonEncode(data) : null)
-          .timeout(const Duration(seconds: 10));
-      return _parse(res);
-    } catch (e, st) {
-      // 4xx (e.g. 404 "Product not found" on barcode lookup) are expected
-      // and handled by callers — don't report them as Sentry issues.
-      if (e is! Exception || (e is ApiException && e.statusCode < 500)) rethrow;
-      Sentry.logger.fmt.error('DELETE %s failed: %s', [path, e]);
-      await Sentry.captureException(e, stackTrace: st);
-      rethrow;
-    }
+    final res = await _client
+        .delete(uri,
+            headers: _headers,
+            body: data != null ? jsonEncode(data) : null)
+        .timeout(const Duration(seconds: 10));
+    return _parse(res);
   }
 
   Future<bool> checkHealth() async {

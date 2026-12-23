@@ -125,6 +125,32 @@ void main() {
     await _stop(t);
   });
 
+  testWidgets('switching tabs keeps the receipt and the cart', (t) async {
+    await _start(t);
+    await _openSheetAndSearch(t, _barcode);
+    await t.tap(find.textContaining('Areon', findRichText: true).last);
+    await _settle(t);
+
+    await t.tap(find.text('Продажи'));
+    await _settle(t);
+    await t.enterText(find.byType(TextField).first, _barcode);
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await _settle(t);
+    final cart = find.textContaining(RegExp(r'15.000[.,]00'));
+    expect(cart, findsWidgets);
+
+    for (final tab in ['Склад', 'Ассистент', 'Поступление']) {
+      await t.tap(find.text(tab));
+      await _settle(t);
+    }
+    expect(find.text('1 позиций'), findsOneWidget);
+
+    await t.tap(find.text('Продажи'));
+    await _settle(t);
+    expect(cart, findsWidgets);
+    await _stop(t);
+  });
+
   testWidgets('a different user does not inherit the receipt', (t) async {
     await _start(t);
     await _openSheetAndSearch(t, _barcode);

@@ -5,7 +5,6 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
 import websocket from "@fastify/websocket";
-import staticFiles from "@fastify/static";
 import multipart from "@fastify/multipart";
 import fs from "fs";
 
@@ -68,7 +67,23 @@ const fastify = Fastify({
 await fastify.register(cors, {
   origin: true,
   credentials: true,
+  // The plugin only allows GET/HEAD/POST by default; the desktop UI is on
+  // another port and also edits and deletes.
+  methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
 });
+
+// The desktop and phone apps send `Content-Type: application/json` on DELETE
+// without a body, which Fastify 5 rejects. Everything else is parsed as usual.
+const parseJson = fastify.getDefaultJsonParser("error", "error");
+fastify.removeContentTypeParser("application/json");
+fastify.addContentTypeParser(
+  "application/json",
+  { parseAs: "string" },
+  (req, body, done) => {
+    if (body === "" && req.method === "DELETE") return done(null, undefined);
+    return parseJson(req, body, done);
+  },
+);
 
 // JWT
 await fastify.register(jwt, { secret: JWT_SECRET });

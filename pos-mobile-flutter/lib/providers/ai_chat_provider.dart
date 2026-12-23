@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 import '../models/chat_message.dart';
 import '../services/api_service.dart';
 
@@ -49,9 +48,6 @@ class AiChatNotifier extends Notifier<AiChatState> {
       );
       final data = res.data as Map<String, dynamic>;
       final reply = (data['reply'] as String?)?.trim();
-      final tools = (data['tools_used'] as List?)?.length ?? 0;
-      Sentry.logger.fmt
-          .info('AI chat answered using %s tool call(s)', [tools]);
 
       state = state.copyWith(
         messages: [
@@ -65,9 +61,7 @@ class AiChatNotifier extends Notifier<AiChatState> {
         ],
         sending: false,
       );
-    } catch (e, st) {
-      Sentry.logger.fmt.error('AI chat failed: %s', [e]);
-      await Sentry.captureException(e, stackTrace: st);
+    } catch (e) {
       state = state.copyWith(
         messages: [
           ...state.messages,

@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 import '../config/app_theme.dart';
 import '../models/incoming_item.dart';
 import '../models/product.dart';
@@ -32,7 +31,12 @@ class IncomingScreen extends ConsumerStatefulWidget {
   ConsumerState<IncomingScreen> createState() => _IncomingScreenState();
 }
 
-class _IncomingScreenState extends ConsumerState<IncomingScreen> {
+class _IncomingScreenState extends ConsumerState<IncomingScreen>
+    with AutomaticKeepAliveClientMixin {
+  /// Keeps an unconfirmed receipt when the user switches to another tab.
+  @override
+  bool get wantKeepAlive => true;
+
   final List<IncomingItem> _items = [];
   bool _submitting = false;
   String? _error;
@@ -185,7 +189,6 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen> {
       _error = null;
     });
     final auth = ref.read(authProvider);
-    Sentry.logger.fmt.info('Incoming receipt submission started: %s items total=%s', [_items.length, _fmt.format(_total)]);
     try {
       final res = await apiService.post('/api/incoming', data: {
         'received_by': auth.user!.id,
@@ -194,10 +197,6 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen> {
       final data = res.data as Map<String, dynamic>;
       final refNo = data['ref_no'] ?? '';
       final totalCost = _fmt.format(_total);
-      Sentry.logger.fmt.info('Incoming receipt confirmed: ref=%s total=%s', [refNo, totalCost]);
-      Sentry.metrics.count('incoming.confirmed', 1);
-      Sentry.metrics.distribution('incoming.items_per_receipt', _items.length.toDouble());
-      Sentry.metrics.distribution('incoming.total_cost', _total);
       setState(() {
         _items.clear();
         _submitting = false;
@@ -205,9 +204,7 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen> {
       if (mounted) {
         _showSnack('Приёмка подтверждена: $refNo — $totalCost');
       }
-    } catch (e, st) {
-      Sentry.logger.fmt.error('Incoming receipt submission failed: %s', [e]);
-      await Sentry.captureException(e, stackTrace: st);
+    } catch (e) {
       setState(() {
         _error = 'Ошибка отправки: $e';
         _submitting = false;
@@ -227,6 +224,7 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final isOnline = ref.watch(connectivityProvider);
     return Scaffold(
       backgroundColor: AppColors.bgBase,

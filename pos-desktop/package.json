@@ -10,22 +10,24 @@
     "generate-pwa-assets": "pwa-assets-generator --preset minimal public/icon.svg"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.2.8",
-    "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
-    "@primevue/themes": "^4.2.5",
-    "chart.js": "^4.4.7",
-    "jsbarcode": "^3.11.6",
-    "pinia": "^2.2.6",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@primeuix/themes": "2.0.3",
+    "chart.js": "^4.6.3",
+    "jsbarcode": "^3.12.3",
+    "pinia": "^4.1.1",
     "primeicons": "^7.0.0",
-    "primevue": "^4.2.5",
-    "qrcode": "^1.5.3",
-    "vue": "^3.5.13",
-    "vue-router": "^4.5.0"
+    "primevue": "^4.5.5",
+    "qrcode": "^1.5.4",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.6"
   },
   "devDependencies": {
-    "@vite-pwa/assets-generator": "^1.0.2",
-    "@vitejs/plugin-vue": "^5.2.1",
-    "vite": "^6.0.11",
-    "vite-plugin-pwa": "^1.2.0"
+    "@vite-pwa/assets-generator": "^2.0.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-pwa": "^2.0.0",
+    "workbox-build": "^7.4.1",
+    "workbox-window": "^7.4.1"
   }
 }

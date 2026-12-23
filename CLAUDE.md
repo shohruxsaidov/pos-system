@@ -102,7 +102,7 @@ cd pos-mobile           && pnpm build  # → dist served by Fastify at /mobile
 cd pos-mobile-flutter   && flutter run # run on device/emulator
 ```
 
-Flutter key packages: `flutter_riverpod` (state), `go_router` (nav), `mobile_scanner` (barcode), `barcode_widget` (render), `shared_preferences` (storage), `flutter_secure_storage` (tokens), `connectivity_plus`, `sentry_flutter` (monitoring).
+Flutter key packages: `flutter_riverpod` (state), `go_router` (nav), `mobile_scanner` (barcode), `barcode_widget` (render), `shared_preferences` (storage), `flutter_secure_storage` (tokens).
 
 PM2 (from repo root): `pm2 start ecosystem.config.cjs` · `pm2 logs` · `pm2 status`
 

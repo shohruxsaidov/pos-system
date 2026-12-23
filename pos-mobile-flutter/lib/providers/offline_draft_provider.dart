@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 import '../models/offline_draft.dart';
 import '../models/product.dart';
 import '../services/api_service.dart';
@@ -90,8 +89,6 @@ class OfflineDraftNotifier extends Notifier<OfflineDraftState> {
     final updated = [...state.drafts, draft];
     state = state.copyWith(drafts: updated);
     await saveDrafts(updated);
-    Sentry.metrics.count('offline_drafts.created', 1);
-    Sentry.metrics.gauge('offline_drafts.pending', updated.where((d) => d.status == OfflineDraftStatus.pending).length.toDouble());
   }
 
   Future<void> clearSynced() async {
@@ -122,7 +119,6 @@ class OfflineDraftNotifier extends Notifier<OfflineDraftState> {
   Future<void> _sync(List<OfflineDraft> targets) async {
     if (targets.isEmpty || state.syncing) return;
 
-    Sentry.logger.fmt.info('Offline sync started: %s drafts', [targets.length]);
     if (_disposed) return;
     state = state.copyWith(syncing: true);
 
@@ -130,8 +126,6 @@ class OfflineDraftNotifier extends Notifier<OfflineDraftState> {
     if (_disposed) return;
 
     final updatedDrafts = List<OfflineDraft>.from(state.drafts);
-    int synced = 0;
-    int failed = 0;
 
     void put(int idx, OfflineDraft d) {
       updatedDrafts[idx] = d;
@@ -157,7 +151,6 @@ class OfflineDraftNotifier extends Notifier<OfflineDraftState> {
           await resolveProductByBarcode(draft.barcode);
       if (_disposed) break;
       if (product == null) {
-        Sentry.logger.warn('Offline sync: product not found for barcode ${draft.barcode} (draft ${draft.id})');
         put(
           idx,
           draft.copyWith(
@@ -165,7 +158,6 @@ class OfflineDraftNotifier extends Notifier<OfflineDraftState> {
             errorMessage: 'Товар не найден в кэше',
           ),
         );
-        failed++;
         continue;
       }
 
@@ -196,10 +188,7 @@ class OfflineDraftNotifier extends Notifier<OfflineDraftState> {
         await apiService.post('/api/transactions', data: payload);
         if (_disposed) break;
         put(idx, draft.copyWith(status: OfflineDraftStatus.synced));
-        synced++;
-      } catch (e, st) {
-        Sentry.logger.fmt.error('Offline sync failed for draft %s: %s', [draft.id, e]);
-        await Sentry.captureException(e, stackTrace: st);
+      } catch (e) {
         if (_disposed) break;
         put(
           idx,
@@ -208,17 +197,12 @@ class OfflineDraftNotifier extends Notifier<OfflineDraftState> {
             errorMessage: e.toString(),
           ),
         );
-        failed++;
       }
     }
 
     await saveDrafts(updatedDrafts);
     if (_disposed) return;
     state = state.copyWith(syncing: false);
-    Sentry.logger.fmt.info('Offline sync complete: %s synced, %s failed', [synced, failed]);
-    if (synced > 0) Sentry.metrics.count('offline_drafts.synced', synced);
-    if (failed > 0) Sentry.metrics.count('offline_drafts.sync_failed', failed);
-    Sentry.metrics.gauge('offline_drafts.pending', updatedDrafts.where((d) => d.isRetryable).length.toDouble());
   }
 }
 

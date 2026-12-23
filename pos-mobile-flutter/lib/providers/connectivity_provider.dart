@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 import '../services/api_service.dart';
 
 class ConnectivityNotifier extends Notifier<bool> {
@@ -19,15 +18,6 @@ class ConnectivityNotifier extends Notifier<bool> {
   Future<void> _probe() async {
     final online = await apiService.checkHealth();
     if (_disposed) return;
-    if (online != state) {
-      if (online) {
-        Sentry.logger.info('Server connection restored');
-        Sentry.metrics.count('connectivity.restored', 1);
-      } else {
-        Sentry.logger.warn('Server connection lost — app is offline');
-        Sentry.metrics.count('connectivity.lost', 1);
-      }
-    }
     state = online;
   }
 

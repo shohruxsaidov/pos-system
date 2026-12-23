@@ -43,9 +43,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['vue', 'vue-router', 'pinia'],
-          primevue: ['primevue', '@primevue/themes']
+        manualChunks(id) {
+          if (/node_modules\/(primevue|@primevue|@primeuix)\//.test(id)) return 'primevue'
+          if (/node_modules\/(@vue|vue|vue-router|pinia)\//.test(id)) return 'vendor'
         }
       }
     }

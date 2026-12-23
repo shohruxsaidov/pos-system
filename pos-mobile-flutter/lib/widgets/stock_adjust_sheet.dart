@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 import '../config/app_theme.dart';
 import '../models/product.dart';
 import '../services/api_service.dart';
@@ -61,12 +60,8 @@ class _StockAdjustSheetState extends State<StockAdjustSheet> {
               : _qty - widget.product.stockQty;
       await apiService.patch('/api/products/${widget.product.id}/stock',
           data: {'delta': delta, 'reason': _reason});
-      Sentry.logger.fmt.info('Stock adjusted: product=%s delta=%s reason=%s', [widget.product.name, delta, _reason]);
-      Sentry.metrics.count('stock.adjusted', 1);
       widget.onDone();
-    } catch (e, st) {
-      Sentry.logger.fmt.error('Stock adjust failed: product=%s error=%s', [widget.product.name, e]);
-      await Sentry.captureException(e, stackTrace: st);
+    } catch (e) {
       setState(() {
         _error = 'Ошибка коррекции остатка';
         _loading = false;

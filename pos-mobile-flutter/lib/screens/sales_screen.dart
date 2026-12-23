@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 import '../config/app_theme.dart';
 import '../models/cart_item.dart';
 import '../models/product.dart';
@@ -22,7 +21,12 @@ class SalesScreen extends ConsumerStatefulWidget {
   ConsumerState<SalesScreen> createState() => _SalesScreenState();
 }
 
-class _SalesScreenState extends ConsumerState<SalesScreen> {
+class _SalesScreenState extends ConsumerState<SalesScreen>
+    with AutomaticKeepAliveClientMixin {
+  /// Keeps an unpaid cart when the user switches to another tab.
+  @override
+  bool get wantKeepAlive => true;
+
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   String _query = '';
@@ -185,7 +189,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       'tendered': tendered,
     };
 
-    Sentry.logger.fmt.info('Payment initiated: method=%s items=%s total=%s', [method, _cart.length, net]);
     try {
       await ref.read(warehouseProvider.notifier).submitSale(payload);
       setState(() {
@@ -203,9 +206,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       //     ),
       //   );
       // }
-    } catch (e, st) {
-      Sentry.logger.fmt.error('Payment failed: method=%s total=%s error=%s', [method, net, e]);
-      await Sentry.captureException(e, stackTrace: st);
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -221,6 +222,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final state = ref.watch(warehouseProvider);
     final isOnline = ref.watch(connectivityProvider);
     final filtered = _filtered(state.products);
