@@ -37,7 +37,7 @@
     </div>
 
     <!-- Resize handle -->
-    <div class="cart-resizer" :class="{ dragging: isResizing }" @mousedown="startResize" @dblclick="resetCartWidth"
+    <div class="cart-resizer" :class="{ dragging: isResizing }" @pointerdown="startResize" @dblclick="resetCartWidth"
       title="Перетащите, чтобы изменить ширину (двойной клик — сброс)" />
 
     <!-- Right: Cart -->
@@ -206,24 +206,32 @@ const cartWidth = ref(parseInt(localStorage.getItem('pos-cart-width')) || DEFAUL
 const isResizing = ref(false)
 
 function startResize(e) {
+  // Pointer events cover mouse, touch and pen; ignore extra fingers and non-left buttons
+  if (isResizing.value || e.button !== 0) return
   e.preventDefault()
+  const handle = e.currentTarget
+  const pointerId = e.pointerId
+  handle.setPointerCapture(pointerId)
   isResizing.value = true
   const startX = e.clientX
   const startWidth = cartWidth.value
 
   const onMove = (ev) => {
+    if (ev.pointerId !== pointerId) return
     // Cart is on the right, so dragging left widens it
     const delta = startX - ev.clientX
     cartWidth.value = Math.min(MAX_CART_WIDTH, Math.max(MIN_CART_WIDTH, startWidth + delta))
   }
-  const onUp = () => {
+  // Fires after pointerup, pointercancel or any other loss of the pointer
+  const onEnd = (ev) => {
+    if (ev.pointerId !== pointerId) return
     isResizing.value = false
     localStorage.setItem('pos-cart-width', String(cartWidth.value))
-    window.removeEventListener('mousemove', onMove)
-    window.removeEventListener('mouseup', onUp)
+    handle.removeEventListener('pointermove', onMove)
+    handle.removeEventListener('lostpointercapture', onEnd)
   }
-  window.addEventListener('mousemove', onMove)
-  window.addEventListener('mouseup', onUp)
+  handle.addEventListener('pointermove', onMove)
+  handle.addEventListener('lostpointercapture', onEnd)
 }
 
 function resetCartWidth() {
@@ -538,11 +546,27 @@ function stockClass(qty) {
 
 /* Resize handle between products and cart */
 .cart-resizer {
+  position: relative;
+  z-index: 2;
+  touch-action: none; /* let touch drags resize instead of scrolling the page */
   width: 6px;
   flex-shrink: 0;
   cursor: col-resize;
   background: var(--border-subtle);
   transition: background 0.15s;
+}
+
+/* Finger-sized grab area on touchscreens */
+@media (any-pointer: coarse) {
+  .cart-resizer {
+    width: 10px;
+  }
+
+  .cart-resizer::before {
+    content: '';
+    position: absolute;
+    inset: 0 -12px;
+  }
 }
 
 .cart-resizer:hover,

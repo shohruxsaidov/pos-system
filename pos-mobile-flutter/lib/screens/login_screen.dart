@@ -7,6 +7,7 @@ import '../config/cloud_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/offline_draft_provider.dart';
+import '../providers/warehouse_provider.dart';
 import 'cloud_login_screen.dart';
 import 'cloud_shell.dart';
 import 'qr_scanner_screen.dart';
@@ -122,7 +123,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .login(_selectedUser!['id'] as int, _pin);
       if (mounted) {
         setState(() => _loading = false);
-        context.go('/sales');
+        if (context.canPop()) {
+          // Logged in again over an expired session: return to where the user
+          // was, and replace the catalog that was loaded from the cache.
+          final warehouse = ref.read(warehouseProvider.notifier);
+          warehouse.fetchProducts();
+          warehouse.fetchCategories();
+          context.pop();
+        } else {
+          context.go('/sales');
+        }
       }
     } catch (_) {
       setState(() {
@@ -135,8 +145,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final expired = ref.watch(authProvider.select((a) => a.expired));
+    return PopScope(
+      canPop: !expired,
+      child: Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
@@ -182,9 +196,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Выберите аккаунт',
-                    style: TextStyle(color: AppColors.textSecondary),
+                  Text(
+                    expired
+                        ? 'Сессия истекла. Войдите снова'
+                        : 'Выберите аккаунт',
+                    style: TextStyle(
+                        color: expired
+                            ? AppColors.warning
+                            : AppColors.textSecondary),
                   ),
                   const SizedBox(height: 8),
                   GestureDetector(
@@ -245,6 +264,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

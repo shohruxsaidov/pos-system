@@ -42,6 +42,18 @@ class _MainShellState extends ConsumerState<MainShell> {
 
     final isOnline = ref.watch(connectivityProvider);
 
+    // Someone else logged in after the session expired: start them on a fresh
+    // first tab, since tabs depend on the role and the cart isn't theirs.
+    ref.listen<int?>(authProvider.select((a) => a.user?.id), (prev, next) {
+      if (prev == null || next == null || prev == next) return;
+      final old = _pageController;
+      setState(() {
+        _tab = 0;
+        _pageController = PageController(keepPage: false);
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    });
+
     // Connectivity transitions
     ref.listen<bool>(connectivityProvider, (prev, next) {
       final isSalesRole = user.role == 'cashier' || user.role == 'manager' || user.role == 'admin';
@@ -88,6 +100,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           // Screens
           Expanded(
             child: PageView(
+              key: ValueKey(user.id),
               controller: _pageController,
               physics: const NeverScrollableScrollPhysics(),
               children: screens,

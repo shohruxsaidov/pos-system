@@ -39,7 +39,7 @@ GoRouter buildRouter(WidgetRef ref) {
       final isLoggingIn = loc == '/login';
       final isOfflineDrafts = loc == '/drafts';
       if (!auth.isLoggedIn && !isLoggingIn && !isOfflineDrafts) return '/login';
-      if (auth.isLoggedIn && isLoggingIn) return '/sales';
+      if (auth.isLoggedIn && !auth.expired && isLoggingIn) return '/sales';
       return null;
     },
     routes: [

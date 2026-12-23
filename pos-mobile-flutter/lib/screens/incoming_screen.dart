@@ -767,6 +767,7 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
   List<Map<String, dynamic>> _results = [];
   bool _loading = false;
   bool _searched = false;
+  String? _searchError;
 
   @override
   void initState() {
@@ -784,15 +785,23 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
   }
 
   Future<void> _search(String q) async {
+    if (!mounted) return;
     if (q.trim().isEmpty) {
       setState(() {
         _results = [];
         _loading = false;
         _searched = false;
+        _searchError = null;
       });
       return;
     }
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _searchError = null;
+    });
+
+    // Only a 404 means "no such product"; anything else is a failed search.
+    Object? failure;
 
     Map<String, dynamic>? barcodeMatch;
     List<Map<String, dynamic>> nameResults = [];
@@ -802,7 +811,9 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
       final bRes = await apiService.get(
           '/api/products/barcode/${Uri.encodeComponent(q.trim())}');
       barcodeMatch = bRes.data as Map<String, dynamic>;
-    } catch (_) {}
+    } catch (e) {
+      if (e is! ApiException || e.statusCode != 404) failure = e;
+    }
 
     // 2. Also search by name
     try {
@@ -815,7 +826,12 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
         final inner = data['data'] ?? data['products'] ?? [];
         nameResults = (inner as List).cast<Map<String, dynamic>>();
       }
-    } catch (_) {}
+    } catch (e) {
+      failure = e;
+    }
+
+    // The sheet was closed or the text changed while waiting.
+    if (!mounted || _searchCtrl.text != q) return;
 
     // Merge: barcode match first, then name results (deduplicated)
     final List<Map<String, dynamic>> merged = [];
@@ -832,7 +848,15 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
       _results = merged;
       _loading = false;
       _searched = true;
+      _searchError =
+          merged.isEmpty && failure != null ? _describeFailure(failure) : null;
     });
+  }
+
+  String _describeFailure(Object e) {
+    if (e is! ApiException) return 'Нет связи с сервером';
+    if (e.statusCode == 401) return 'Сессия истекла. Войдите снова';
+    return 'Ошибка сервера (${e.statusCode})';
   }
 
   Color _stockColor(int qty) {
@@ -954,7 +978,9 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
                         _searchCtrl.clear();
                         setState(() {
                           _results = [];
+                          _loading = false;
                           _searched = false;
+                          _searchError = null;
                         });
                       },
                       child: const Padding(
@@ -997,6 +1023,31 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
                           ),
                         ),
                       )
+                    : _searchError != null
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(48),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.cloud_off,
+                                      color: AppColors.warning, size: 36),
+                                  const SizedBox(height: 12),
+                                  Text(_searchError!,
+                                      style: const TextStyle(
+                                          color: AppColors.textSecondary,
+                                          fontSize: 15),
+                                      textAlign: TextAlign.center),
+                                  const SizedBox(height: 16),
+                                  ElevatedButton(
+                                    onPressed: () =>
+                                        _search(_searchCtrl.text),
+                                    child: const Text('Повторить'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
                     : _searched && _results.isEmpty
                         ? Center(
                             child: Padding(

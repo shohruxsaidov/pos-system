@@ -32,7 +32,19 @@ class ApiService {
         if (_token != null) 'Authorization': 'Bearer $_token',
       };
 
+  /// Called when the backend rejects the current session token (expired).
+  void Function()? onSessionExpired;
+
   void setToken(String? token) => _token = token;
+
+  /// The auth guard answers exactly `Unauthorized`; a wrong PIN is also a 401
+  /// but with its own message. Comparing tokens ignores a late reply to a
+  /// request sent before the user logged in again.
+  bool _isSessionExpired(http.Response res, Object message) =>
+      res.statusCode == 401 &&
+      message == 'Unauthorized' &&
+      _token != null &&
+      res.request?.headers['Authorization'] == 'Bearer $_token';
 
   ApiResponse _parse(http.Response res) {
     final body = res.body.isNotEmpty ? jsonDecode(res.body) : null;
@@ -43,6 +55,7 @@ class ApiService {
       } else {
         Sentry.logger.warn('API client error ${res.statusCode}: $message');
       }
+      if (_isSessionExpired(res, message)) onSessionExpired?.call();
       throw ApiException(res.statusCode, message.toString());
     }
     return ApiResponse(res.statusCode, body);

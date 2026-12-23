@@ -12,7 +12,11 @@ class AuthState {
   final User? user;
   final String? token;
 
-  const AuthState({this.user, this.token});
+  /// The backend rejected [token]. The user is kept so the screens under the
+  /// login prompt (and any unfinished cart or receipt) stay alive.
+  final bool expired;
+
+  const AuthState({this.user, this.token, this.expired = false});
 
   bool get isLoggedIn => user != null && token != null;
 }
@@ -20,8 +24,16 @@ class AuthState {
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
+    apiService.onSessionExpired = _onSessionExpired;
+    ref.onDispose(() => apiService.onSessionExpired = null);
     _restore();
     return const AuthState();
+  }
+
+  void _onSessionExpired() {
+    if (!state.isLoggedIn || state.expired) return;
+    Sentry.logger.info('Session expired, asking the user to log in again');
+    state = AuthState(user: state.user, token: state.token, expired: true);
   }
 
   Future<void> _restore() async {

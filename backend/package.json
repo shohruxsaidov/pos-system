@@ -2,6 +2,9 @@
   "name": "pos-backend",
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js"
@@ -16,7 +19,7 @@
     "@fastify/websocket": "^8.3.1",
     "@anthropic-ai/sdk": "^0.39.0",
     "argon2": "^0.44.0",
-    "better-sqlite3": "^12.8.0",
+    "better-sqlite3": "^12.10.0",
     "bwip-js": "^4.8.0",
     "dotenv": "^16.4.5",
     "fastify": "^4.28.0",

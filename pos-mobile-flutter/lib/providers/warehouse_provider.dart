@@ -61,7 +61,7 @@ class WarehouseNotifier extends Notifier<WarehouseState> {
       if (cached != null) {
         final products = cached.map((e) => Product.fromJson(e)).toList();
         state = state.copyWith(products: products, loading: false);
-        Sentry.logger.fmt.info('Loaded %d products from cache', [products.length]);
+        Sentry.logger.fmt.info('Loaded %s products from cache', [products.length]);
       } else {
         Sentry.logger.error('Product fetch failed and no cache available');
         Sentry.metrics.count('products.cache_miss', 1);

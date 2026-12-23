@@ -6,6 +6,7 @@ import 'config/api_config.dart';
 import 'config/cloud_config.dart';
 import 'config/app_theme.dart';
 import 'config/router.dart';
+import 'providers/auth_provider.dart';
 
 Future<void> main() async {
   SentryWidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +38,14 @@ class PosApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = buildRouter(ref);
+
+    // Push rather than redirect, so unfinished work underneath is kept.
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      if (!next.expired || (prev?.expired ?? false)) return;
+      final matches = router.routerDelegate.currentConfiguration;
+      if (matches.isNotEmpty && matches.last.matchedLocation == '/login') return;
+      router.push('/login');
+    });
 
     return MaterialApp.router(
       title: 'POS Мобайл',
