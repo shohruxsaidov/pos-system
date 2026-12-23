@@ -6,6 +6,14 @@ class IncomingItem {
   final String? barcode;
   double qty;
   double costPerUnit;
+
+  /// Selling price shown to the customer. Independent of the receipt total.
+  double salePrice;
+
+  /// Set once the user edits [salePrice]; only then is it sent, so a stale
+  /// price on the phone never overwrites a newer one on the server.
+  bool salePriceEdited = false;
+
   String? expiryDate;
   String unit;
 
@@ -19,6 +27,7 @@ class IncomingItem {
     this.barcode,
     required this.qty,
     required this.costPerUnit,
+    this.salePrice = 0,
     this.expiryDate,
     this.unit = 'шт',
     this.amount,
@@ -41,6 +50,7 @@ class IncomingItem {
         'barcode': barcode,
         'qty_received': qty,
         'cost_per_unit': costPerUnit,
+        if (salePriceEdited) 'sale_price': salePrice,
         'expiry_date': expiryDate,
         'unit': unit,
         'subtotal': subtotal,

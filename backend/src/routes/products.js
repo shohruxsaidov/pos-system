@@ -114,6 +114,11 @@ async function checkStockAlerts(product, warehouseId) {
   }
 }
 
+// SQLite stores "" in a numeric column as text, which breaks the phone app.
+function isValidPrice(price) {
+  return price !== null && String(price).trim() !== "" && Number(price) >= 0;
+}
+
 export default async function productRoutes(fastify) {
   // GET /api/products
   fastify.get(
@@ -233,6 +238,9 @@ export default async function productRoutes(fastify) {
       if (!name || price === undefined) {
         return reply.code(400).send({ error: "name and price are required" });
       }
+      if (!isValidPrice(price)) {
+        return reply.code(400).send({ error: "Укажите цену товара" });
+      }
 
       // Resolve barcode ownership first — a conflict must not leave a
       // half-created product behind.
@@ -316,6 +324,9 @@ export default async function productRoutes(fastify) {
         low_stock_threshold,
         sort_order,
       } = req.body;
+      if (price != null && !isValidPrice(price)) {
+        return reply.code(400).send({ error: "Укажите цену товара" });
+      }
 
       const { rows: before } = await pool.query(
         "SELECT * FROM products WHERE id=$1",
@@ -351,7 +362,7 @@ export default async function productRoutes(fastify) {
           name ?? before[0].name,
           category_id ?? before[0].category_id,
           price ?? before[0].price,
-          cost ?? before[0].cost,
+          cost === "" ? 0 : (cost ?? before[0].cost),
           unit ?? before[0].unit,
           image_url ?? before[0].image_url,
           is_active ?? before[0].is_active,

@@ -36,10 +36,10 @@ class Product {
         name: json['name'] as String,
         categoryName: json['category_name'] as String?,
         categoryId: (json['category_id'] as num?)?.toInt(),
-        price: (json['price'] as num).toDouble(),
-        cost: (json['cost'] as num? ?? 0).toDouble(),
+        price: _toDouble(json['price']),
+        cost: _toDouble(json['cost']),
         unit: json['unit'] as String? ?? 'pcs',
-        stockQty: (json['stock_qty'] as num? ?? 0).toDouble(),
+        stockQty: _toDouble(json['stock_qty']),
         isActive: switch (json['is_active']) {
           bool b => b,
           num n => n != 0,
@@ -92,3 +92,8 @@ class Product {
         sortOrder: sortOrder ?? this.sortOrder,
       );
 }
+
+/// One product with a blank or text number must not make the whole catalog
+/// fail to load, so anything unreadable counts as 0.
+double _toDouble(Object? v) =>
+    v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;

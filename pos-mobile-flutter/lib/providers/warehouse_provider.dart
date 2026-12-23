@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/product.dart';
 import '../models/category.dart';
@@ -52,14 +53,9 @@ class WarehouseNotifier extends Notifier<WarehouseState> {
       await saveProductsCache(products.map((p) => p.toJson()).toList());
       state = state.copyWith(products: products, loading: false);
     } catch (e) {
-      // Fallback to cache
-      final cached = await loadProductsCache();
-      if (cached != null) {
-        final products = cached.map((e) => Product.fromJson(e)).toList();
-        state = state.copyWith(products: products, loading: false);
-      } else {
-        state = state.copyWith(loading: false);
-      }
+      // Keep what is on screen: it is the cache loaded above, or newer.
+      debugPrint('fetchProducts failed: $e');
+      state = state.copyWith(loading: false);
     }
   }
 

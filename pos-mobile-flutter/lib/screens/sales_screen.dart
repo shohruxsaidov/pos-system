@@ -152,6 +152,21 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
     });
   }
 
+  /// Follows price changes made while a sale is open, so the cart never shows
+  /// a different price from the product list.
+  void _syncCartPrices(List<Product> before, List<Product> after) {
+    if (_cart.isEmpty || identical(before, after)) return;
+    final old = {for (final p in before) p.id: p.price};
+    final now = {for (final p in after) p.id: p};
+    setState(() {
+      for (var i = 0; i < _cart.length; i++) {
+        final p = now[_cart[i].product.id];
+        if (p == null || p.price == old[p.id]) continue;
+        _cart[i] = CartItem(product: p, qty: _cart[i].qty, unitPrice: p.price);
+      }
+    });
+  }
+
   void _removeFromCart(CartItem item) {
     setState(() => _cart.remove(item));
   }
@@ -225,6 +240,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen>
     super.build(context);
     final state = ref.watch(warehouseProvider);
     final isOnline = ref.watch(connectivityProvider);
+    ref.listen(warehouseProvider.select((s) => s.products),
+        (before, after) => _syncCartPrices(before ?? const [], after));
     final filtered = _filtered(state.products);
     return Scaffold(
       backgroundColor: AppColors.bgBase,

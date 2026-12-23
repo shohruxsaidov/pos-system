@@ -9,6 +9,7 @@ import '../models/product.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../services/api_service.dart';
+import '../utils/format.dart';
 import '../utils/money.dart';
 import '../widgets/bottom_numpad.dart';
 import '../widgets/highlight_text.dart';
@@ -41,8 +42,6 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
   bool _submitting = false;
   String? _error;
 
-  final _fmt = NumberFormat('#,##0.00');
-
   double get _total => sumMoney(_items.map((i) => i.subtotal));
 
   void _addProduct(Product product) {
@@ -62,6 +61,7 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
             barcode: product.barcode,
             qty: 1,
             costPerUnit: product.cost,
+            salePrice: product.price,
             unit: product.unit.isNotEmpty ? product.unit : 'шт',
           ),
         );
@@ -79,6 +79,7 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
           barcode: data['barcode'] as String?,
           qty: 1,
           costPerUnit: (data['cost'] ?? data['price'] ?? 0).toDouble(),
+          salePrice: (data['price'] as num? ?? 0).toDouble(),
           unit: data['unit'] as String? ?? 'шт',
         ),
       );
@@ -127,13 +128,17 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
     final title = field == 'qty'
         ? 'Количество'
         : field == 'cost'
-            ? 'Цена за единицу'
-            : 'Общая сумма';
+            ? 'Цена прихода'
+            : field == 'price'
+                ? 'Цена продажи'
+                : 'Общая сумма';
     final initial = field == 'qty'
         ? _qtyText(item.qty)
         : field == 'cost'
             ? item.costPerUnit.toString()
-            : item.subtotal.toString();
+            : field == 'price'
+                ? item.salePrice.toString()
+                : item.subtotal.toString();
 
     final result = await BottomNumPad.show(
       context,
@@ -142,6 +147,7 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
     );
     if (result == null || result.isEmpty) return;
     final v = double.tryParse(result) ?? 0;
+    if (field == 'price' && v <= 0) return; // never sell for nothing by mistake
     setState(() {
       if (field == 'qty') {
         _items[idx].qty = v;
@@ -149,6 +155,9 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
       } else if (field == 'cost') {
         _items[idx].costPerUnit = v;
         _items[idx].amount = null; // the sum no longer matches this unit cost
+      } else if (field == 'price') {
+        _items[idx].salePrice = v;
+        _items[idx].salePriceEdited = true;
       } else {
         // edit total → the entered sum is what gets paid, qty follows from it
         _items[idx].setAmount(v);
@@ -196,7 +205,7 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
       });
       final data = res.data as Map<String, dynamic>;
       final refNo = data['ref_no'] ?? '';
-      final totalCost = _fmt.format(_total);
+      final totalCost = formatPrice(_total);
       setState(() {
         _items.clear();
         _submitting = false;
@@ -349,7 +358,7 @@ class _IncomingScreenState extends ConsumerState<IncomingScreen>
                         shaderCallback: (b) =>
                             AppColors.gradientHero.createShader(b),
                         child: Text(
-                          _fmt.format(_total),
+                          formatPrice(_total),
                           style: const TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
@@ -484,7 +493,6 @@ class _IncomingItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fmt = NumberFormat('#,##0.00');
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(16),
@@ -541,7 +549,7 @@ class _IncomingItemCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // 3-column: Qty | Cost/unit | Expiry
+          // Qty | Expiry, then purchase price | selling price
           Row(
             children: [
               Expanded(
@@ -555,8 +563,21 @@ class _IncomingItemCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: _FieldButton(
-                  label: 'ЦЕНА/ЕД.',
-                  value: fmt.format(item.costPerUnit),
+                  label: 'СРОК ГОДН.',
+                  value: item.expiryDate ?? 'Нет',
+                  icon: Icons.calendar_today_outlined,
+                  onTap: onEditExpiry,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _FieldButton(
+                  label: 'ЦЕНА ПРИХОДА',
+                  value: formatPrice(item.costPerUnit),
                   icon: Icons.edit_outlined,
                   onTap: () => onEditField('cost'),
                 ),
@@ -564,10 +585,10 @@ class _IncomingItemCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: _FieldButton(
-                  label: 'СРОК ГОДН.',
-                  value: item.expiryDate ?? 'Нет',
-                  icon: Icons.calendar_today_outlined,
-                  onTap: onEditExpiry,
+                  label: 'ЦЕНА ПРОДАЖИ',
+                  value: formatPrice(item.salePrice),
+                  icon: Icons.edit_outlined,
+                  onTap: () => onEditField('price'),
                 ),
               ),
             ],
@@ -624,7 +645,7 @@ class _IncomingItemCard extends StatelessWidget {
                         shaderCallback: (b) =>
                             AppColors.gradientHero.createShader(b),
                         child: Text(
-                          fmt.format(item.subtotal),
+                          formatPrice(item.subtotal),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,

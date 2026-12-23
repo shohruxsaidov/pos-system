@@ -70,6 +70,7 @@ export default async function incomingRoutes(fastify) {
 
         const refNo = generateReceiptNo();
         let totalCost = 0;
+        const priceChanges = [];
 
         const { rows: receiptRows } = await client.query(
           `INSERT INTO incoming_receipts (ref_no, received_by, supplier, notes, total_cost, warehouse_id, created_at)
@@ -109,6 +110,26 @@ export default async function incomingRoutes(fastify) {
               "UPDATE products SET cost=$1, updated_at=NOW() WHERE id=$2",
               [item.cost_per_unit || 0, item.product_id],
             );
+            // Selling price is optional: sent only when it was changed on receipt
+            const salePrice = Number(item.sale_price);
+            if (salePrice > 0) {
+              const { rows: current } = await client.query(
+                "SELECT name, price FROM products WHERE id=$1",
+                [item.product_id],
+              );
+              if (current[0] && Number(current[0].price) !== salePrice) {
+                await client.query(
+                  "UPDATE products SET price=$1, updated_at=NOW() WHERE id=$2",
+                  [salePrice, item.product_id],
+                );
+                priceChanges.push({
+                  id: item.product_id,
+                  name: current[0].name,
+                  before: Number(current[0].price),
+                  after: salePrice,
+                });
+              }
+            }
             // Add stock to this warehouse
             await client.query(
               `INSERT INTO warehouse_stock (warehouse_id, product_id, stock_qty, updated_at)
@@ -144,6 +165,16 @@ export default async function incomingRoutes(fastify) {
           },
           ip: req.ip,
         });
+
+        for (const c of priceChanges) {
+          await logAudit({
+            action: "product_edit",
+            actor: req.user,
+            target: { type: "product", id: c.id, name: c.name },
+            details: { field: "price", before: c.before, after: c.after, receipt: refNo },
+            ip: req.ip,
+          });
+        }
 
         broadcastStatus().catch(() => {});
 
