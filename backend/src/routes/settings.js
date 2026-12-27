@@ -26,8 +26,8 @@ export default async function settingsRoutes(fastify) {
     { onRequest: [fastify.authenticate] },
     async () => {
       const { rows } = await pool.query(
-        // Delivery settings hold the bot token; see /api/delivery/settings
-        "SELECT key, value FROM settings WHERE key NOT LIKE 'delivery\\_%' ESCAPE '\\' ORDER BY key",
+        // The cloud connection includes its key; see routes/delivery.js
+        "SELECT key, value FROM settings WHERE key NOT LIKE 'delivery\\_%' ESCAPE '\\' AND key NOT LIKE 'cloud\\_%' ESCAPE '\\' ORDER BY key",
       );
       return Object.fromEntries(rows.map((r) => [r.key, r.value]));
     },
@@ -42,7 +42,7 @@ export default async function settingsRoutes(fastify) {
         return reply.code(403).send({ error: "Insufficient permissions" });
       }
       const updates = Object.fromEntries(
-        Object.entries(req.body).filter(([key]) => !key.startsWith("delivery_")),
+        Object.entries(req.body).filter(([key]) => !/^(delivery|cloud)_/.test(key)),
       );
       for (const [key, value] of Object.entries(updates)) {
         await pool.query(

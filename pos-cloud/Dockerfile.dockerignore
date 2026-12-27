@@ -1,0 +1,8 @@
+*
+!pos-cloud/package.json
+!pos-cloud/pnpm-lock.yaml
+!pos-cloud/src
+!delivery-miniapp
+delivery-miniapp/node_modules
+delivery-miniapp/dist
+**/.env

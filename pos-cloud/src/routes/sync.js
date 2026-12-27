@@ -1,15 +1,8 @@
 import { pool } from '../db/connection.js'
+import { requireApiKey } from '../utils/apiKey.js'
 
 export default async function syncRoutes(fastify) {
-  // Auth hook — all routes in this plugin require X-Api-Key
-  fastify.addHook('onRequest', async (req, reply) => {
-    const key = req.headers['x-api-key']
-    console.log('API Key:', key) // Debug log
-    console.log('Expected API Key:', process.env.API_KEY) // Debug log
-    if (!key || key !== process.env.API_KEY) {
-      reply.code(401).send({ error: 'Unauthorized' })
-    }
-  })
+  fastify.addHook('onRequest', requireApiKey)
 
   // POST /api/sync/receive — receive a batch of transactions from local POS
   fastify.post('/api/sync/receive', async (req, reply) => {

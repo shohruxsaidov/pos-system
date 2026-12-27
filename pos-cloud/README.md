@@ -1,6 +1,6 @@
 # pos-cloud
 
-Cloud sync and reporting server for the offline POS system. Local POS instances push completed transactions here; managers access aggregated reports via JWT-protected API.
+Cloud server for the offline POS system: receives completed transactions, serves reports, and runs Telegram delivery (customers, orders, bot, mini app). One deployment serves one shop.
 
 **Stack:** Node.js · Fastify · PostgreSQL
 
@@ -13,7 +13,7 @@ Create a `.env` file (never commit it):
 ```env
 DATABASE_URL=postgresql://user:password@host:5432/pos_cloud
 PORT=3001
-API_KEY=strong-random-secret          # used by local POS to push transactions
+API_KEY=strong-random-secret          # the POS connects with it (transactions, delivery)
 JWT_SECRET=strong-random-secret       # used to sign report tokens
 REPORTS_PASSWORD=strong-password      # exchanged for a JWT on /api/reports/login
 ```
@@ -24,8 +24,10 @@ REPORTS_PASSWORD=strong-password      # exchanged for a JWT on /api/reports/logi
 
 ### Build
 
+Run from the repository root, because the image includes `delivery-miniapp`:
+
 ```bash
-docker build -t pos-cloud .
+docker build -f pos-cloud/Dockerfile -t pos-cloud .
 ```
 
 ### Run
@@ -181,6 +183,31 @@ Authorization: Bearer <token>
 ```
 GET /api/reports/cashiers?from=2026-05-01&to=2026-05-12
 Authorization: Bearer <token>
+```
+
+---
+
+### Delivery
+
+Customers order in the mini app served at `/delivery/`. Telegram requires a public **https** address.
+
+To connect a shop: pos-desktop → Настройки → Доставка → enter this server's address and `API_KEY`, then the bot token.
+
+- `/api/delivery/app/*` — mini app, `Authorization: tma <initData>`
+- `/api/delivery/pos/*` — the shop's POS backend, `X-Api-Key`
+  - `POST sync` — `{ ack: [event uid], catalog? }` → `{ events, catalog_hash }`
+  - `GET orders`, `GET orders/:id`, `POST orders/:id/status`, `GET|PUT settings`
+
+The POS owns products, stock, sales and staff. It sends a copy of the delivery catalog and applies order events to its own stock. Events are repeated until acknowledged.
+
+Run only one instance: the bot uses long polling, which allows one reader per token.
+
+### Tests
+
+Needs a disposable PostgreSQL database; its delivery tables are wiped.
+
+```bash
+TEST_DATABASE_URL=postgresql://localhost/pos_cloud_test pnpm test
 ```
 
 ---

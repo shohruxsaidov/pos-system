@@ -1,4 +1,3 @@
-import { pool } from "../db/connection.js";
 import {
   DeliveryError,
   STAFF_ROLES,
@@ -13,12 +12,9 @@ import {
   setStaffMessage,
   upsertCustomer,
 } from "./deliveryService.js";
-import { logAudit } from "./auditService.js";
-import { broadcastEvent } from "./statusService.js";
-import { sendLowStockAlert, sendOversoldAlert } from "./notificationService.js";
 
-// The customer-facing bot. It is separate from the owner bot (botService.js):
-// it has its own token, opens the mini app, receives phone numbers, notifies
+// The customer-facing bot. It is separate from the owner bot, which runs in
+// the shop's POS backend: it has its own token, opens the mini app, receives phone numbers, notifies
 // customers, and runs the staff chat where orders are handled with buttons.
 
 let session = null; // { controller } of the running poll loop
@@ -30,7 +26,7 @@ export const getBotStatus = () => ({ ...status });
 // ── Telegram API ─────────────────────────────────────────────────
 
 async function call(method, body = {}, { token, signal, timeout = 10000 } = {}) {
-  const botToken = token ?? getDeliverySettings().bot_token;
+  const botToken = token ?? (await getDeliverySettings()).bot_token;
   if (!botToken) throw new Error("Delivery bot token is not set");
   const limit = AbortSignal.timeout(timeout);
   const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
@@ -205,7 +201,7 @@ function staffKeyboard(order, step) {
 // ── Notifications ────────────────────────────────────────────────
 
 async function postToStaffChat(order) {
-  const { staff_chat_id } = getDeliverySettings();
+  const { staff_chat_id } = await getDeliverySettings();
   if (!staff_chat_id) return;
   const sent = await tryCall("sendMessage", {
     chat_id: staff_chat_id,
@@ -215,9 +211,9 @@ async function postToStaffChat(order) {
     reply_markup: staffKeyboard(order),
   });
   if (!sent) return;
-  setStaffMessage(order.id, staff_chat_id, sent.message_id);
+  await setStaffMessage(order.id, staff_chat_id, sent.message_id);
   // The order may have changed while the message was being sent.
-  const fresh = getOrder(order.id);
+  const fresh = await getOrder(order.id);
   if (fresh.status !== order.status) await refreshStaffMessage(fresh);
 }
 
@@ -234,7 +230,7 @@ async function refreshStaffMessage(order, step) {
 }
 
 async function notifyCustomer(order) {
-  const customer = getCustomer(order.customer_id);
+  const customer = await getCustomer(order.customer_id);
   await tryCall("sendMessage", {
     chat_id: customer.telegram_id,
     text: customerMessage(order, customer.lang),
@@ -242,54 +238,18 @@ async function notifyCustomer(order) {
   });
 }
 
-async function sendStockAlerts(order) {
-  for (const item of order.items) {
-    const { rows } = await pool.query(
-      `SELECT p.*, ws.stock_qty FROM products p
-       JOIN warehouse_stock ws ON ws.product_id=p.id AND ws.warehouse_id=$1
-       WHERE p.id=$2`,
-      [order.warehouse_id, item.product_id],
-    );
-    const p = rows[0];
-    if (!p) continue;
-    if (p.stock_qty < 0) await sendOversoldAlert(p);
-    else if (p.stock_qty <= (p.low_stock_threshold ?? 5)) await sendLowStockAlert(p);
-  }
-}
-
 /** Call after createOrder() saved a new order. */
 export function afterOrderCreated(order) {
-  broadcastEvent({ type: "delivery_order", id: order.id, status: order.status, is_new: true });
   postToStaffChat(order).catch((e) => console.error("[delivery-bot]", e.message));
   notifyCustomer(order).catch((e) => console.error("[delivery-bot]", e.message));
 }
 
-/** Change a status, then audit and notify. Used by the API and by the bot. */
-export async function applyStatus(orderId, to, actor, options, ip) {
-  const result = changeStatus(orderId, to, actor, options);
-  const { order, from, stockDeducted } = result;
-  await logAudit({
-    action: "delivery_status",
-    // A customer id is not a users.id, so it must not land in actor_id.
-    actor: actor.type === "staff" ? actor : { name: actor.name, role: "customer" },
-    target: { type: "delivery_order", id: order.id, name: order.ref_no },
-    details: {
-      before: from,
-      after: to,
-      delivery_fee: order.delivery_fee,
-      total: order.total,
-      payment_method: order.payment_method,
-      reason: order.cancel_reason,
-      transaction_id: order.transaction_id,
-    },
-    ip,
-  });
-  broadcastEvent({ type: "delivery_order", id: order.id, status: order.status });
-  Promise.all([
-    refreshStaffMessage(order),
-    notifyCustomer(order),
-    stockDeducted && sendStockAlerts(order),
-  ]).catch((e) => console.error("[delivery-bot]", e.message));
+/** Change a status, then notify. Used by the API and by the bot. */
+export async function applyStatus(orderId, to, actor, options) {
+  const order = await changeStatus(orderId, to, actor, options);
+  Promise.all([refreshStaffMessage(order), notifyCustomer(order)]).catch((e) =>
+    console.error("[delivery-bot]", e.message),
+  );
   return order;
 }
 
@@ -297,8 +257,8 @@ export async function applyStatus(orderId, to, actor, options, ip) {
 
 const FEE_PROMPT = "Стоимость доставки для заказа";
 
-function staffActor(from) {
-  const user = getStaffByTelegramId(from.id);
+async function staffActor(from) {
+  const user = await getStaffByTelegramId(from.id);
   return user && STAFF_ROLES.includes(user.role) ? { type: "staff", ...user } : null;
 }
 
@@ -310,15 +270,15 @@ export async function handleCallback(cb) {
     tryCall("answerCallbackQuery", { callback_query_id: cb.id, text, show_alert });
 
   const match = /^d:(\d+):([a-z-]+)$/.exec(cb.data || "");
-  const { staff_chat_id } = getDeliverySettings();
+  const { staff_chat_id } = await getDeliverySettings();
   if (!match || String(cb.message?.chat?.id) !== staff_chat_id) return answer();
-  const actor = staffActor(cb.from);
+  const actor = await staffActor(cb.from);
   if (!actor) return answer(notLinked(cb.from), true);
 
   const orderId = Number(match[1]);
   const action = match[2];
   try {
-    const order = getOrder(orderId);
+    const order = await getOrder(orderId);
     if (action === "back") {
       await refreshStaffMessage(order);
       return answer();
@@ -365,12 +325,12 @@ async function handleFeeReply(msg, ref) {
       text,
       reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
     });
-  const actor = staffActor(msg.from);
+  const actor = await staffActor(msg.from);
   if (!actor) return reply(notLinked(msg.from));
   const raw = (msg.text || "").replace(/\s/g, "").replace(",", ".");
   if (!/^\d+(\.\d+)?$/.test(raw))
     return reply("Нужно число, например 15000. Ответьте на вопрос ещё раз.");
-  const order = getOrderByRef(ref);
+  const order = await getOrderByRef(ref);
   if (!order) return reply("Заказ не найден");
   // Without this, a second reply would try to confirm a later status.
   if (order.status !== "created") return reply("Статус заказа уже изменился");
@@ -396,7 +356,7 @@ export async function handleMessage(msg) {
     return;
   }
 
-  const settings = getDeliverySettings();
+  const settings = await getDeliverySettings();
   if (String(msg.chat.id) === settings.staff_chat_id) {
     const prompt = msg.reply_to_message;
     const ref =
@@ -408,13 +368,13 @@ export async function handleMessage(msg) {
   }
 
   if (msg.chat.type !== "private") return;
-  const customer = upsertCustomer(msg.from);
+  const customer = await upsertCustomer(msg.from);
   const t = T[customer.lang];
 
   if (msg.contact) {
     // Anyone can forward someone else's contact; accept only the sender's own.
     if (msg.contact.user_id !== msg.from.id) return;
-    setCustomerPhone(customer.id, msg.contact.phone_number);
+    await setCustomerPhone(customer.id, msg.contact.phone_number);
     await tryCall("sendMessage", { chat_id: msg.chat.id, text: t.phoneSaved });
     return;
   }
@@ -436,9 +396,9 @@ const sleep = (ms, signal) =>
     signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
   });
 
-export function startDeliveryBot() {
+export async function startDeliveryBot() {
+  const { enabled, bot_token: token, app_url } = await getDeliverySettings();
   stopDeliveryBot();
-  const { enabled, bot_token: token, app_url } = getDeliverySettings();
   status.error = null;
   if (!enabled || !token) {
     console.log("[delivery-bot] Disabled or no token configured");

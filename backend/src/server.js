@@ -1,13 +1,9 @@
 import "dotenv/config";
-import { dirname, join } from "path";
-import { fileURLToPath } from "url";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
 import websocket from "@fastify/websocket";
 import multipart from "@fastify/multipart";
-import fastifyStatic from "@fastify/static";
-import fs from "fs";
 
 import { runMigrations } from "./db/migrate.js";
 import { testConnection } from "./db/connection.js";
@@ -15,9 +11,9 @@ import { setFastify, broadcastStatus } from "./services/statusService.js";
 import { startCronJobs } from "./services/cronService.js";
 import { startBot, stopBot } from "./services/botService.js";
 import {
-  startDeliveryBot,
-  stopDeliveryBot,
-} from "./services/deliveryBotService.js";
+  startDeliverySync,
+  stopDeliverySync,
+} from "./services/deliverySyncService.js";
 import {
   sendStartupNotification,
   sendShutdownNotification,
@@ -44,7 +40,6 @@ import warehouseRoutes from "./routes/warehouses.js";
 import aiRoutes from "./routes/ai.js";
 import deliveryRoutes from "./routes/delivery.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || "3000");
 const JWT_SECRET =
   process.env.JWT_SECRET || "pos-secret-key-change-in-production";
@@ -131,22 +126,6 @@ await fastify.register(warehouseRoutes);
 await fastify.register(aiRoutes);
 await fastify.register(deliveryRoutes);
 
-// Customer mini app (delivery-miniapp, `pnpm build`)
-const miniAppDir = join(__dirname, "../../delivery-miniapp/dist");
-if (fs.existsSync(miniAppDir)) {
-  fastify.get("/delivery", (req, reply) => reply.redirect("/delivery/"));
-  await fastify.register(fastifyStatic, {
-    root: miniAppDir,
-    prefix: "/delivery/",
-    // index.html names the hashed assets, so a stale copy breaks after updates
-    setHeaders: (reply, path) => {
-      if (path.endsWith(".html")) reply.header("Cache-Control", "no-cache");
-    },
-  });
-} else {
-  console.warn("[server] delivery-miniapp/dist not found; /delivery/ is off");
-}
-
 // Health check
 fastify.get("/health", async () => ({
   status: "ok",
@@ -163,7 +142,7 @@ fastify.addHook("onReady", async () => {
 
   // Start Telegram bot (async, non-blocking)
   startBot().catch((err) => fastify.log.error("Bot error:", err));
-  startDeliveryBot();
+  startDeliverySync();
 
   // Notify startup
   sendStartupNotification().catch(() => {});
@@ -184,7 +163,7 @@ fastify.addHook("onReady", async () => {
 fastify.addHook("onClose", async () => {
   await sendShutdownNotification().catch(() => {});
   stopBot();
-  stopDeliveryBot();
+  stopDeliverySync();
 });
 
 // Main startup

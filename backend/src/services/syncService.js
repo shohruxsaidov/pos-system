@@ -1,11 +1,11 @@
 import { pool } from "../db/connection.js";
+import { getCloudConfig } from "./cloudClient.js";
 
 export async function pushToCloud() {
-  const cloudUrl = process.env.CLOUD_API_URL;
-  const cloudKey = process.env.CLOUD_API_KEY;
+  const { url: cloudUrl, key: cloudKey } = getCloudConfig();
 
   if (!cloudUrl)
-    return { pushed: 0, skipped: 0, message: "CLOUD_API_URL not set" };
+    return { pushed: 0, skipped: 0, message: "Cloud is not connected" };
 
   // Fetch unsynced transaction log entries
   const { rows: pending } = await pool.query(

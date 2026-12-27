@@ -272,7 +272,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       'offlineDisabled': false,
     });
 
-    // Same roles as STAFF_ROLES in the backend's deliveryService.js
+    // Same roles as STAFF_ROLES in the backend's routes/delivery.js
     if (role == 'manager' || role == 'admin' || role == 'warehouse') {
       tabs.add({
         'id': 'delivery',

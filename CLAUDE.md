@@ -577,17 +577,25 @@ pm2 save && pm2 startup          # persist + register OS startup (Windows)
 
 ## 22. Telegram Delivery
 
-Customers order in a Telegram mini app (`delivery-miniapp/`, Vue, uz/ru); staff handle orders in pos-desktop (`DeliveryView`), Flutter (`delivery_screen.dart`) and a Telegram staff chat.
+`pos-cloud/` (Fastify + PostgreSQL) is responsible for delivery: customers, orders, status rules, the customer bot, the Telegram staff chat, and serving the mini app (`delivery-miniapp/`, Vue, uz/ru) at `/delivery/`. Orders are never stored in the shop's database. Staff handle them in pos-desktop (`DeliveryView`), Flutter (`delivery_screen.dart`) and the staff chat.
 
-**Backend:** `routes/delivery.js` (API) → `services/deliveryService.js` (all order/stock/sale rules, synchronous `db.transaction`) and `services/deliveryBotService.js` (customer bot, notifications, staff chat buttons). Migration `008_delivery.sql`. Tests: `cd backend && pnpm test`.
+```
+mini app ──────────────► pos-cloud ◄── X-Api-Key ── backend ◄── pos-desktop, Flutter
+Telegram customers/staff ──┘                        (stock, sales)
+```
+
+**Cloud:** `routes/delivery.js` (API) → `services/deliveryService.js` (order rules, POS sync) and `services/deliveryBotService.js` (bot). Migration `002_delivery.sql`. Tests: see `pos-cloud/README.md`.
+
+**Backend:** `routes/delivery.js` checks the POS login and proxies to the cloud through `services/cloudClient.js`. `services/deliverySyncService.js` exchanges with the cloud every 5 s and after each status change: it sends the delivery catalog, stock and linked staff when they changed, and applies order events (stock, sale, audit, alerts) exactly once, tracked in `delivery_applied_events`. Tests: `cd backend && pnpm test`.
 
 **Status flow:** `created → confirmed → packed → delivering → delivered`, or `cancelled`. Forward only, steps may be skipped, last two are final.
-- Leaving `created` requires `delivery_fee`, rechecks stock and deducts it. Cancelling afterwards returns it.
-- `delivered` requires `payment_method` (`cash|uzcard|humo`) and creates the POS transaction **without** touching stock. `transactions.delivery_fee` is part of `total`.
+- Leaving `created` requires `delivery_fee` and rechecks stock in the cloud; the backend then deducts it. Cancelling afterwards returns it. The cloud counts events the shop hasn't applied yet as reserved stock.
+- `delivered` requires `payment_method` (`cash|uzcard|humo`); the backend creates the POS transaction **without** touching stock. `transactions.delivery_fee` is part of `total`.
 - admin/manager: everything. warehouse: only after confirmation, no cancelling. Customer: may cancel until packed.
+- If the shop is offline, ordering and the staff chat keep working; stock and sales catch up later. Without the cloud, delivery is unavailable and the rest of the POS works.
 
-**API:** customer — `/api/delivery/app/{me,catalog,orders,orders/:id/cancel}`, header `Authorization: tma <initData>`. Staff (JWT) — `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings`.
+**Backend API:** `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings` (bot, hours; stored in the cloud), `GET|PUT /api/delivery/cloud` (connection).
 
-**Settings** are `delivery_*` keys, hidden from `/api/settings`; the bot token is write-only. The bot must not share the owner bot's token. Staff chat users are matched by `users.telegram_id` (`/id` in the chat shows ids).
+**Settings:** `cloud_url`, `cloud_api_key` (fallback: `CLOUD_API_URL`, `CLOUD_API_KEY` in `.env`; also used for transaction sync) and `delivery_warehouse_id` are local and hidden from `/api/settings`. The API key and bot token are write-only. The bot must not share the owner bot's token. Staff chat users are matched by `users.telegram_id` (`/id` in the chat shows ids).
 
-**Deploy:** `cd delivery-miniapp && pnpm install && pnpm build` before starting the backend, which serves `dist/` at `/delivery/` (public HTTPS required by Telegram).
+**Deploy:** build the cloud image from the repo root (`docker build -f pos-cloud/Dockerfile .`); it includes the mini app and needs public HTTPS. Then connect it in pos-desktop → Настройки → Доставка.

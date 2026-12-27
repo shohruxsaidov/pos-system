@@ -1,79 +1,72 @@
 import { test, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
-// Must be set before the database module is loaded.
-const dir = mkdtempSync(join(tmpdir(), "pos-delivery-"));
-process.env.DB_PATH = join(dir, "test.db");
+// Needs a real, disposable PostgreSQL database: its delivery tables are wiped.
+//   TEST_DATABASE_URL=postgresql://localhost/pos_cloud_test pnpm test
+if (!process.env.TEST_DATABASE_URL) throw new Error("Set TEST_DATABASE_URL to an empty test database");
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+process.env.API_KEY = "pos-key";
 
-const { db } = await import("../src/db/connection.js");
+const { pool } = await import("../src/db/connection.js");
 const { runMigrations } = await import("../src/db/migrate.js");
-const { isOpen } = await import("../src/services/deliveryService.js");
+const { isOpen, syncWithPos } = await import("../src/services/deliveryService.js");
 const bot = await import("../src/services/deliveryBotService.js");
 const { default: deliveryRoutes } = await import("../src/routes/delivery.js");
-const { default: settingsRoutes } = await import("../src/routes/settings.js");
-const { default: transactionRoutes } = await import("../src/routes/transactions.js");
 const { default: Fastify } = await import("fastify");
-const { default: jwt } = await import("@fastify/jwt");
 
 const TOKEN = "123456:" + "A".repeat(35);
 const STAFF_CHAT = "-100500";
+const users = {
+  admin: { id: 1, name: "Admin", role: "admin" },
+  manager: { id: 2, name: "Manager", role: "manager" },
+  cashier: { id: 3, name: "Cashier", role: "cashier" },
+  warehouse: { id: 4, name: "Warehouse", role: "warehouse" },
+};
 const realFetch = globalThis.fetch;
-let app, users, sent;
+let app, sent;
 
 before(async () => {
   await runMigrations();
+  await runMigrations(); // a restart changes nothing
   globalThis.fetch = async (url, opts) => {
     const method = String(url).split("/").pop();
     sent.push({ method, body: JSON.parse(opts.body) });
     return { json: async () => ({ ok: true, result: { message_id: 77 } }) };
   };
   app = Fastify();
-  await app.register(jwt, { secret: "test" });
-  app.decorate("authenticate", async (req, reply) => {
-    try {
-      await req.jwtVerify();
-    } catch {
-      return reply.code(401).send({ error: "Unauthorized" });
-    }
-  });
   await app.register(deliveryRoutes);
-  await app.register(settingsRoutes);
-  await app.register(transactionRoutes);
-  users = Object.fromEntries(
-    db.prepare("SELECT id, name, role FROM users").all().map((u) => [u.role, u]),
-  );
 });
 
 after(async () => {
   globalThis.fetch = realFetch;
   await app.close();
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
+  await pool.end();
 });
 
+const one = async (sql, params) => (await pool.query(sql, params)).rows[0];
 const setting = (k, v) =>
-  db.prepare("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(k, v);
+  pool.query("INSERT INTO delivery_settings VALUES ($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [k, v]);
 
-beforeEach(() => {
+const catalog = (stock = {}) => ({
+  hash: JSON.stringify(stock), store_name: "Shop", timezone: "Asia/Tashkent", warehouse_id: 1,
+  categories: [{ id: 1, name: "Food", color: null }, { id: 2, name: "Unused", color: null }],
+  products: [
+    { id: 1, name: "Rice", price: 10000, unit: "шт", category_id: 1, stock_qty: stock[1] ?? 10 },
+    { id: 2, name: "Tea", price: 2500.5, unit: "шт", category_id: 1, stock_qty: stock[2] ?? 3.7 },
+  ],
+  staff: [{ ...users.manager, telegram_id: "7" }, { ...users.warehouse, telegram_id: "8" }],
+});
+
+beforeEach(async () => {
   sent = [];
-  db.exec(`
-    DELETE FROM delivery_orders; DELETE FROM delivery_customers;
-    DELETE FROM payments; DELETE FROM transaction_items; DELETE FROM transactions;
-    DELETE FROM warehouse_stock; DELETE FROM products; DELETE FROM sync_log;
-    UPDATE users SET telegram_id=NULL;
-    INSERT INTO products (id,name,price,cost,unit,delivery_enabled) VALUES
-      (1,'Rice',10000,7000,'шт',1),(2,'Tea',2500.5,1000,'шт',1),(3,'Hidden',1,1,'шт',0);
-    INSERT INTO warehouse_stock (warehouse_id,product_id,stock_qty) VALUES (1,1,10),(1,2,3.7),(1,3,5);
-  `);
-  setting("delivery_enabled", "true");
-  setting("delivery_bot_token", TOKEN);
-  setting("delivery_staff_chat_id", STAFF_CHAT);
-  setting("delivery_open_time", "00:00");
-  setting("delivery_close_time", "00:00");
+  await pool.query("TRUNCATE delivery_settings, delivery_customers, delivery_orders CASCADE");
+  await syncWithPos({ catalog: catalog() });
+  await setting("enabled", "true");
+  await setting("bot_token", TOKEN);
+  await setting("staff_chat_id", STAFF_CHAT);
+  await setting("open_time", "00:00");
+  await setting("close_time", "00:00");
 });
 
 function initData({ id = 42, token = TOKEN, age = 0 } = {}) {
@@ -90,13 +83,15 @@ function initData({ id = 42, token = TOKEN, age = 0 } = {}) {
 
 const asCustomer = (method, url, payload, opts) =>
   app.inject({ method, url: `/api/delivery/app${url}`, payload, headers: { authorization: `tma ${initData(opts)}` } });
-const asStaff = (role, method, url, payload) =>
-  app.inject({ method, url, payload, headers: { authorization: `Bearer ${app.jwt.sign(users[role])}` } });
+const asPos = (method, url, payload, key = "pos-key") =>
+  app.inject({ method, url: `/api/delivery/pos${url}`, payload, headers: { "x-api-key": key } });
 const setStatus = (role, id, status, extra = {}) =>
-  asStaff(role, "POST", `/api/delivery/orders/${id}/status`, { status, ...extra });
-const stock = (id) =>
-  db.prepare("SELECT stock_qty FROM warehouse_stock WHERE product_id=? AND warehouse_id=1").get(id).stock_qty;
-const settle = () => new Promise((r) => setTimeout(r, 20));
+  asPos("POST", `/orders/${id}/status`, { status, actor: users[role], ...extra });
+const statusOf = async (id) => (await one("SELECT status FROM delivery_orders WHERE id=$1", [id])).status;
+/** What customers can still buy. */
+const stock = async (id) =>
+  (await one("SELECT qty FROM delivery_product_stock WHERE id=$1", [id])).qty;
+const settle = () => new Promise((r) => setTimeout(r, 50));
 
 async function sharePhone(id = 42) {
   await bot.handleMessage({
@@ -137,7 +132,7 @@ test("an order needs a phone, an address, stock and opening hours", async () => 
   const short = (await newOrder({ items: [{ product_id: 2, qty: 4 }] })).json();
   assert.deepEqual([short.code, short.details[0].available], ["out_of_stock", 3]);
   assert.equal((await newOrder({ expected_subtotal: 5 })).json().code, "price_changed");
-  setting("delivery_enabled", "false");
+  await setting("enabled", "false");
   assert.equal((await newOrder()).json().code, "closed");
 });
 
@@ -153,72 +148,111 @@ test("creating keeps stock, ignores client prices and is idempotent", async () =
   const first = await newOrder({ client_ref: "same", items: [{ product_id: 1, qty: 2, price: 1 }] });
   assert.equal(first.statusCode, 201);
   assert.equal(first.json().subtotal, 20000);
-  assert.equal(stock(1), 10);
+  assert.equal(await stock(1), 10);
   const retry = await newOrder({ client_ref: "same" });
   assert.equal(retry.statusCode, 200);
   assert.equal(retry.json().id, first.json().id);
   assert.equal((await newOrder()).json().address, "[12] Navoi street");
 });
 
-test("stock drops once on confirm and the sale is created on delivery", async () => {
-  const { id, ref_no } = (await newOrder()).json();
+test("stock is reserved once on confirm; delivery needs a payment method", async () => {
+  const { id } = (await newOrder()).json();
   assert.equal((await setStatus("manager", id, "confirmed")).json().code, "fee_required");
-  assert.equal(stock(1), 10);
+  assert.equal(await stock(1), 10);
   const confirmed = (await setStatus("manager", id, "confirmed", { delivery_fee: 15000 })).json();
   assert.equal(confirmed.total, 37500.5);
-  assert.deepEqual([stock(1), stock(2)], [8, 2.7]);
+  assert.deepEqual([await stock(1), await stock(2)], [8, 2.7]);
   await setStatus("warehouse", id, "packed");
   await setStatus("warehouse", id, "delivering");
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM transactions").get().n, 0);
   assert.equal((await setStatus("warehouse", id, "delivered")).json().code, "payment_required");
   const done = (await setStatus("warehouse", id, "delivered", { payment_method: "humo" })).json();
-  assert.deepEqual(done.allowed_statuses, []);
-
-  assert.deepEqual([stock(1), stock(2)], [8, 2.7]);
-  const txn = db.prepare("SELECT * FROM transactions").get();
-  assert.equal(txn.id, done.transaction_id);
-  assert.deepEqual(
-    [txn.ref_no, txn.subtotal, txn.delivery_fee, txn.total, txn.payment_method, txn.cashier_id],
-    [`TXN-${ref_no}`, 22500.5, 15000, 37500.5, "card", users.warehouse.id],
-  );
-  const pay = db.prepare("SELECT method, amount FROM payments").get();
-  assert.deepEqual([pay.method, pay.amount], ["humo", 37500.5]);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM transaction_items").get().n, 2);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM sync_log WHERE table_name='transactions'").get().n, 1);
+  assert.deepEqual([done.payment_method, done.allowed_statuses], ["humo", []]);
+  assert.deepEqual([await stock(1), await stock(2)], [8, 2.7]);
   assert.equal((await setStatus("admin", id, "cancelled")).statusCode, 409);
+});
 
-  // Voiding the sale uses the ordinary POS path and restocks.
-  await asStaff("admin", "POST", `/api/transactions/${txn.id}/void`, {});
-  assert.equal(stock(1), 10);
+test("the POS receives each change until it acknowledges it", async () => {
+  const { id } = (await newOrder()).json();
+  await setStatus("manager", id, "confirmed", { delivery_fee: 5 });
+  const { events } = (await asPos("POST", "/sync", {})).json();
+  assert.deepEqual(events.map((e) => [e.from_status, e.to_status, e.actor_id, e.actor_role]), [
+    [null, "created", null, null], ["created", "confirmed", 2, "manager"],
+  ]);
+  assert.deepEqual(events[1].order.items.map((i) => [i.product_id, i.qty]), [[1, 2], [2, 1]]);
+  assert.equal((await asPos("POST", "/sync", {})).json().events.length, 2);
+
+  // The new figures already include the order, so it isn't counted twice.
+  const res = (await asPos("POST", "/sync", {
+    ack: events.map((e) => e.uid), catalog: catalog({ 1: 8, 2: 2.7 }),
+  })).json();
+  assert.deepEqual([res.events.length, res.catalog_hash], [0, catalog({ 1: 8, 2: 2.7 }).hash]);
+  assert.deepEqual([await stock(1), await stock(2)], [8, 2.7]);
+
+  await setStatus("manager", id, "cancelled");
+  assert.equal(await stock(1), 10, "returned goods are for sale before the POS syncs");
+});
+
+test("two orders can't be confirmed against the same goods", async () => {
+  const items = [{ product_id: 1, qty: 7 }];
+  const a = (await newOrder({ items })).json();
+  const b = (await newOrder({ items })).json();
+  const res = await Promise.all([a, b].map((o) => setStatus("admin", o.id, "confirmed", { delivery_fee: 0 })));
+  assert.deepEqual(res.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(await stock(1), 3);
+});
+
+test("a double tap creates one order", async () => {
+  await sharePhone();
+  const body = { client_ref: "tap", ...basket };
+  const res = await Promise.all([1, 2, 3].map(() => asCustomer("POST", "/orders", body)));
+  await settle();
+  assert.deepEqual(res.map((r) => r.statusCode).sort(), [200, 200, 201]);
+  assert.equal(new Set(res.map((r) => r.json().id)).size, 1);
+});
+
+test("POS routes need the API key", async () => {
+  for (const [method, url] of [["GET", "/orders"], ["GET", "/settings"], ["PUT", "/settings"], ["POST", "/sync"]])
+    assert.equal((await asPos(method, url, method === "GET" ? undefined : {}, "wrong")).statusCode, 401);
+});
+
+test("orders can be listed, searched and opened", async () => {
+  const { id, ref_no } = (await newOrder()).json();
+  const list = (await asPos("GET", `/orders?role=manager&status=active&search=${ref_no}`)).json();
+  assert.deepEqual([list.total, list.counts, list.data[0].item_count], [1, { created: 1 }, 2]);
+  assert.ok(list.data[0].allowed_statuses.includes("confirmed"));
+  assert.equal((await asPos("GET", "/orders?search=%25%25")).json().total, 0);
+  assert.equal((await asPos("GET", `/orders/${id}?role=warehouse`)).json().events.length, 1);
+  for (const bad of ["abc", "0", "99999999999"])
+    assert.equal((await asPos("GET", `/orders/${bad}`)).statusCode, 404);
 });
 
 test("skipping steps still deducts stock and needs the fee", async () => {
   const { id } = (await newOrder()).json();
   assert.equal((await setStatus("admin", id, "delivering")).json().code, "fee_required");
   assert.equal((await setStatus("admin", id, "delivering", { delivery_fee: 0 })).statusCode, 200);
-  assert.equal(stock(1), 8);
+  assert.equal(await stock(1), 8);
   assert.equal((await setStatus("admin", id, "packed")).statusCode, 409);
 });
 
 test("a failed confirmation changes nothing", async () => {
   const { id } = (await newOrder()).json();
-  db.exec("UPDATE warehouse_stock SET stock_qty=0 WHERE product_id=2");
+  await syncWithPos({ catalog: catalog({ 2: 0 }) });
   assert.equal((await setStatus("admin", id, "confirmed", { delivery_fee: 1 })).json().code, "out_of_stock");
-  assert.equal(stock(1), 10);
-  assert.equal(db.prepare("SELECT status FROM delivery_orders WHERE id=?").get(id).status, "created");
+  assert.equal(await stock(1), 10);
+  assert.equal(await statusOf(id), "created");
 });
 
 test("cancelling returns stock only if it was deducted", async () => {
   const a = (await newOrder()).json();
   await setStatus("admin", a.id, "cancelled");
-  assert.equal(stock(1), 10);
+  assert.equal(await stock(1), 10);
   const b = (await newOrder()).json();
   await setStatus("admin", b.id, "packed", { delivery_fee: 0 });
-  assert.equal(stock(1), 8);
+  assert.equal(await stock(1), 8);
   await setStatus("admin", b.id, "cancelled", { reason: "x" });
-  assert.equal(stock(1), 10);
+  assert.equal(await stock(1), 10);
   assert.equal((await setStatus("admin", b.id, "cancelled")).statusCode, 409);
-  assert.equal(stock(1), 10);
+  assert.equal(await stock(1), 10);
 });
 
 test("a customer can cancel their own order until it is packed", async () => {
@@ -227,7 +261,7 @@ test("a customer can cancel their own order until it is packed", async () => {
   await setStatus("admin", id, "confirmed", { delivery_fee: 0 });
   const res = await asCustomer("POST", `/orders/${id}/cancel`, {});
   assert.equal(res.json().status, "cancelled");
-  assert.equal(stock(1), 10);
+  assert.equal(await stock(1), 10);
   const other = (await newOrder()).json();
   await setStatus("admin", other.id, "packed", { delivery_fee: 0 });
   assert.equal((await asCustomer("POST", `/orders/${other.id}/cancel`, {})).json().code, "cannot_cancel");
@@ -235,23 +269,22 @@ test("a customer can cancel their own order until it is packed", async () => {
 
 test("roles limit staff actions", async () => {
   const { id } = (await newOrder()).json();
-  assert.equal((await asStaff("cashier", "GET", "/api/delivery/orders")).statusCode, 403);
+  assert.equal((await setStatus("cashier", id, "confirmed", { delivery_fee: 0 })).statusCode, 403);
   assert.equal((await setStatus("warehouse", id, "confirmed", { delivery_fee: 0 })).statusCode, 403);
   assert.equal((await setStatus("warehouse", id, "packed", { delivery_fee: 0 })).statusCode, 403);
   await setStatus("manager", id, "confirmed", { delivery_fee: 0 });
   assert.equal((await setStatus("warehouse", id, "cancelled")).statusCode, 403);
   assert.equal((await setStatus("warehouse", id, "packed")).statusCode, 200);
-  assert.equal((await asStaff("warehouse", "GET", "/api/delivery/settings")).statusCode, 403);
 });
 
-test("the bot token never leaves through settings", async () => {
-  for (const url of ["/api/settings", "/api/delivery/settings"]) {
-    const res = await asStaff("admin", "GET", url);
-    assert.equal(res.statusCode, 200);
-    assert.ok(!res.body.includes(TOKEN));
-  }
-  await asStaff("warehouse", "PUT", "/api/settings", { delivery_staff_chat_id: "1", store_name: "S" });
-  assert.equal(db.prepare("SELECT value FROM settings WHERE key='delivery_staff_chat_id'").get().value, STAFF_CHAT);
+test("settings are validated and never return the bot token", async () => {
+  const put = (body) => asPos("PUT", "/settings", body);
+  assert.equal((await put({ open_time: "9" })).statusCode, 400);
+  assert.equal((await put({ app_url: "http://x" })).statusCode, 400);
+  assert.equal((await put({ bot_token: "x" })).statusCode, 400);
+  const res = await put({ enabled: false, open_time: "10:00", bot_token: "" });
+  assert.deepEqual([res.json().open_time, res.json().bot_token_set], ["10:00", true]);
+  assert.ok(!res.body.includes(TOKEN));
 });
 
 test("staff chat: linked user confirms with a fee, then takes payment", async () => {
@@ -260,43 +293,41 @@ test("staff chat: linked user confirms with a fee, then takes payment", async ()
   assert.match(post.body.text, new RegExp(ref_no));
   const press = (action, from = 7) =>
     bot.handleCallback({ id: "c", data: `d:${id}:${action}`, from: { id: from }, message: { message_id: 77, chat: { id: Number(STAFF_CHAT) } } });
-  const status = () => db.prepare("SELECT status FROM delivery_orders WHERE id=?").get(id).status;
+  const status = () => statusOf(id);
 
-  await press("confirmed");
+  await press("confirmed", 99);
   assert.match(sent.at(-1).body.text, /не привязан/);
-  db.prepare("UPDATE users SET telegram_id='7' WHERE id=?").run(users.manager.id);
-  db.prepare("UPDATE users SET telegram_id='8' WHERE id=?").run(users.warehouse.id);
   await press("confirmed", 8);
   assert.match(sent.at(-1).body.text, /Недостаточно прав/);
 
   await press("confirmed");
   const prompt = sent.findLast((s) => s.method === "sendMessage").body.text;
-  assert.equal(status(), "created");
+  assert.equal(await status(), "created");
   const reply = (text, extra = {}) =>
     bot.handleMessage({
       message_id: 5, text, from: { id: 7 }, chat: { id: Number(STAFF_CHAT), type: "supergroup" },
       reply_to_message: { from: { id: null }, text: prompt }, ...extra,
     });
   await reply("abc");
-  assert.equal(status(), "created");
+  assert.equal(await status(), "created");
   await reply("15 000", { reply_to_message: { from: { id: 555 }, text: prompt } });
-  assert.equal(status(), "created", "a prompt faked by another account is ignored");
+  assert.equal(await status(), "created", "a prompt faked by another account is ignored");
   await reply("15 000");
-  assert.equal(status(), "confirmed");
+  assert.equal(await status(), "confirmed");
   await reply("99");
-  assert.equal(db.prepare("SELECT delivery_fee f FROM delivery_orders WHERE id=?").get(id).f, 15000);
+  assert.equal((await one("SELECT delivery_fee f FROM delivery_orders WHERE id=$1", [id])).f, 15000);
 
   await press("delivered", 8);
-  assert.equal(status(), "confirmed", "payment must be picked first");
+  assert.equal(await status(), "confirmed", "payment must be picked first");
   await press("pay-cash", 8);
-  assert.equal(status(), "delivered");
+  assert.equal(await status(), "delivered");
   await press("pay-cash", 8);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM transactions").get().n, 1);
+  assert.equal((await one("SELECT COUNT(*)::int n FROM delivery_order_events WHERE to_status='delivered'")).n, 1);
 });
 
 test("opening hours", () => {
-  const at = (h, m = 0) => new Date(2026, 0, 1, h, m);
-  const s = (open_time, close_time) => ({ enabled: true, open_time, close_time });
+  const at = (h, m = 0) => new Date(Date.UTC(2026, 0, 1, h - 5, m)) ; // Tashkent is UTC+5
+  const s = (open_time, close_time) => ({ enabled: true, timezone: "Asia/Tashkent", open_time, close_time });
   assert.equal(isOpen(s("09:00", "21:00"), at(8, 59)), false);
   assert.equal(isOpen(s("09:00", "21:00"), at(9)), true);
   assert.equal(isOpen(s("09:00", "21:00"), at(21)), false);

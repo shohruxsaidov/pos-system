@@ -45,28 +45,26 @@ export async function startCronJobs() {
 
   console.log(`[cron] EOD summary scheduled at ${eodTime}`);
 
-  // Push unsynced transactions to cloud every 5 minutes
-  if (process.env.CLOUD_API_URL) {
-    // Initial push after 30s (let DB settle on startup)
-    try {
-      await pushToCloud();
-    } catch (e) {
-      console.error("[sync] Initial push failed:", e.message);
-    }
-
-    setInterval(
-      async () => {
-        try {
-          await pushToCloud();
-        } catch (e) {
-          console.error("[sync] Scheduled push failed:", e.message);
-        }
-      },
-      5 * 60 * 1000,
-    );
-
-    console.log("[cron] Cloud sync scheduled every 5 minutes");
+  // Push unsynced transactions to cloud every 5 minutes. Does nothing until
+  // the cloud is connected, which can happen at any time in the settings.
+  try {
+    await pushToCloud();
+  } catch (e) {
+    console.error("[sync] Initial push failed:", e.message);
   }
+
+  setInterval(
+    async () => {
+      try {
+        await pushToCloud();
+      } catch (e) {
+        console.error("[sync] Scheduled push failed:", e.message);
+      }
+    },
+    5 * 60 * 1000,
+  );
+
+  console.log("[cron] Cloud sync scheduled every 5 minutes");
 }
 
 export function stopCronJobs() {
