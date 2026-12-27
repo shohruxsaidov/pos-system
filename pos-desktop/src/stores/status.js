@@ -12,6 +12,7 @@ export const useStatusStore = defineStore("status", () => {
   const uptime = ref(0);
   const mobileUrl = ref("");
   const missedPings = ref(0);
+  const deliveryEvent = ref(null); // last { id, status, is_new } push
   const isOffline = computed(() => server.value !== "ok" || db.value !== "ok");
 
   let ws = null;
@@ -66,6 +67,8 @@ export const useStatusStore = defineStore("status", () => {
             mobileUrl.value = msg.mobile_url || "";
           }
 
+          if (msg.type === "delivery_order") deliveryEvent.value = msg;
+
           if (msg.type === "pong") {
             missedPings.value = 0;
             server.value = "ok";
@@ -114,6 +117,7 @@ export const useStatusStore = defineStore("status", () => {
     uptime,
     mobileUrl,
     missedPings,
+    deliveryEvent,
     isOffline,
     connect,
     disconnect,

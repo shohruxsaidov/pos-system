@@ -161,6 +161,8 @@ export default async function productRoutes(fastify) {
         whereClause += ` AND COALESCE(ws.stock_qty, 0) = 0`;
       } else if (stock_status === "oversold") {
         whereClause += ` AND ws.stock_qty < 0`;
+      } else if (stock_status === "delivery") {
+        whereClause += ` AND p.delivery_enabled=1`;
       }
 
       const { rows } = await pool.query(
@@ -234,6 +236,7 @@ export default async function productRoutes(fastify) {
         image_url,
         low_stock_threshold,
         sort_order,
+        delivery_enabled,
       } = req.body;
       if (!name || price === undefined) {
         return reply.code(400).send({ error: "name and price are required" });
@@ -264,8 +267,8 @@ export default async function productRoutes(fastify) {
 
       const { rows } = await pool.query(
         `
-      INSERT INTO products (name, category_id, price, cost, unit, image_url, low_stock_threshold, sort_order, updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8, NOW()) RETURNING *
+      INSERT INTO products (name, category_id, price, cost, unit, image_url, low_stock_threshold, sort_order, delivery_enabled, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, NOW()) RETURNING *
     `,
         [
           name,
@@ -276,6 +279,7 @@ export default async function productRoutes(fastify) {
           image_url || null,
           low_stock_threshold ?? 5,
           parseInt(sort_order, 10) || 0,
+          delivery_enabled ? 1 : 0,
         ],
       );
 
@@ -323,6 +327,7 @@ export default async function productRoutes(fastify) {
         is_active,
         low_stock_threshold,
         sort_order,
+        delivery_enabled,
       } = req.body;
       if (price != null && !isValidPrice(price)) {
         return reply.code(400).send({ error: "Укажите цену товара" });
@@ -355,8 +360,8 @@ export default async function productRoutes(fastify) {
         `
       UPDATE products SET
         name=$1, category_id=$2, price=$3, cost=$4,
-        unit=$5, image_url=$6, is_active=$7, low_stock_threshold=$8, sort_order=$9, updated_at=NOW()
-      WHERE id=$10 RETURNING *
+        unit=$5, image_url=$6, is_active=$7, low_stock_threshold=$8, sort_order=$9, delivery_enabled=$10, updated_at=NOW()
+      WHERE id=$11 RETURNING *
     `,
         [
           name ?? before[0].name,
@@ -370,6 +375,9 @@ export default async function productRoutes(fastify) {
           sort_order === undefined || sort_order === null || sort_order === ""
             ? (before[0].sort_order ?? 0)
             : parseInt(sort_order, 10) || 0,
+          delivery_enabled === undefined
+            ? before[0].delivery_enabled
+            : delivery_enabled ? 1 : 0,
           id,
         ],
       );

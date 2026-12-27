@@ -22,6 +22,7 @@ export default async function inventoryRoutes(fastify) {
     if (stock_status === 'low') where += ` AND COALESCE(ws.stock_qty,0) > 0 AND COALESCE(ws.stock_qty,0) <= COALESCE(p.low_stock_threshold,5)`
     else if (stock_status === 'oversold') where += ` AND COALESCE(ws.stock_qty,0) < 0`
     else if (stock_status === 'out') where += ` AND COALESCE(ws.stock_qty,0) = 0`
+    else if (stock_status === 'delivery') where += ` AND p.delivery_enabled=1`
 
     const { rows } = await pool.query(`
       SELECT

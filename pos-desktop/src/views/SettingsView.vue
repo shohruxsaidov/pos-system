@@ -9,6 +9,7 @@
         <Tab value="general">Общие</Tab>
         <Tab value="users">Пользователи</Tab>
         <Tab value="telegram">Telegram</Tab>
+        <Tab value="delivery">Доставка</Tab>
         <Tab value="barcode">Этикетки</Tab>
         <Tab value="audit">Журнал аудита</Tab>
       </TabList>
@@ -113,6 +114,10 @@
                 <label class="field-label">PIN (4 цифры)</label>
                 <InputOtp v-model="userForm.pin" :length="4" mask />
               </div>
+              <div class="field-group" v-if="userForm.role !== 'cashier'">
+                <label class="field-label">Telegram ID (для чата доставки)</label>
+                <InputText v-model="userForm.telegram_id" class="w-full" inputmode="numeric" placeholder="123456789" />
+              </div>
               <div class="field-group" v-if="editingUser">
                 <label class="field-label">Активен</label>
                 <ToggleSwitch v-model="userForm.is_active" />
@@ -200,6 +205,11 @@
               {{ telegramStatus.msg }}
             </div>
           </div>
+        </TabPanel>
+
+        <!-- Delivery -->
+        <TabPanel value="delivery">
+          <DeliverySettings v-if="activeTab === 'delivery'" :warehouses="warehouses" />
         </TabPanel>
 
         <!-- Barcode Labels -->
@@ -367,6 +377,7 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useApi } from '../composables/useApi.js'
 import { renderBarcode } from '../composables/useBarcode.js'
 import { useToast } from 'primevue/usetoast'
+import DeliverySettings from '../components/DeliverySettings.vue'
 import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
@@ -421,7 +432,7 @@ const users = ref([])
 const loadingUsers = ref(false)
 const showUserDialog = ref(false)
 const editingUser = ref(null)
-const userForm = ref({ name: '', role: 'cashier', pin: '', is_active: true, warehouse_id: null })
+const userForm = ref({ name: '', role: 'cashier', pin: '', is_active: true, warehouse_id: null, telegram_id: '' })
 
 const warehouses = ref([])
 
@@ -432,7 +443,7 @@ const showDetails = ref(false)
 const selectedLog = ref(null)
 
 const auditActions = [null, 'login', 'logout', 'sale', 'void', 'refund', 'stock_adjust',
-  'stock_incoming', 'product_create', 'product_edit', 'product_delete', 'settings_change', 'user_create', 'user_edit']
+  'stock_incoming', 'product_create', 'product_edit', 'product_delete', 'settings_change', 'user_create', 'user_edit', 'delivery_status']
 
 onMounted(async () => {
   await loadSettings()
@@ -612,7 +623,7 @@ async function loadUsers() {
 
 function openCreateUser() {
   editingUser.value = null
-  userForm.value = { name: '', role: 'cashier', pin: '', is_active: true, warehouse_id: null }
+  userForm.value = { name: '', role: 'cashier', pin: '', is_active: true, warehouse_id: null, telegram_id: '' }
   showUserDialog.value = true
 }
 

@@ -4,6 +4,21 @@ import { logAudit } from "../services/auditService.js";
 import { getMobileUrl, getLocalIP } from "../services/networkService.js";
 import { detectPrinter, printTestPage, printBarcodeTestPage } from "../services/printService.js";
 
+// Links a user to Telegram for the delivery staff chat; one account per user.
+async function checkTelegramId(raw, userId = 0) {
+  const value = String(raw ?? "").trim();
+  if (!value) return { value: null };
+  if (!/^\d+$/.test(value))
+    return { code: 400, error: "Telegram ID должен быть числом" };
+  const { rows } = await pool.query(
+    "SELECT name FROM users WHERE telegram_id=$1 AND id<>$2",
+    [value, Number(userId)],
+  );
+  if (rows[0])
+    return { code: 409, error: `Этот Telegram ID уже у пользователя «${rows[0].name}»` };
+  return { value };
+}
+
 export default async function settingsRoutes(fastify) {
   // GET /api/settings
   fastify.get(
@@ -11,7 +26,8 @@ export default async function settingsRoutes(fastify) {
     { onRequest: [fastify.authenticate] },
     async () => {
       const { rows } = await pool.query(
-        "SELECT key, value FROM settings ORDER BY key",
+        // Delivery settings hold the bot token; see /api/delivery/settings
+        "SELECT key, value FROM settings WHERE key NOT LIKE 'delivery\\_%' ESCAPE '\\' ORDER BY key",
       );
       return Object.fromEntries(rows.map((r) => [r.key, r.value]));
     },
@@ -25,7 +41,9 @@ export default async function settingsRoutes(fastify) {
       if (req.user.role === "cashier") {
         return reply.code(403).send({ error: "Insufficient permissions" });
       }
-      const updates = req.body;
+      const updates = Object.fromEntries(
+        Object.entries(req.body).filter(([key]) => !key.startsWith("delivery_")),
+      );
       for (const [key, value] of Object.entries(updates)) {
         await pool.query(
           "INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2",
@@ -97,7 +115,7 @@ export default async function settingsRoutes(fastify) {
         return reply.code(403).send({ error: "Insufficient permissions" });
       }
       const { rows } = await pool.query(
-        "SELECT id, name, role, is_active, warehouse_id FROM users ORDER BY name",
+        "SELECT id, name, role, is_active, warehouse_id, telegram_id FROM users ORDER BY name",
       );
       return rows;
     },
@@ -111,14 +129,17 @@ export default async function settingsRoutes(fastify) {
       if (!["manager", "admin"].includes(req.user.role)) {
         return reply.code(403).send({ error: "Insufficient permissions" });
       }
-      const { name, pin, role, warehouse_id } = req.body;
+      const { name, pin, role, warehouse_id, telegram_id } = req.body;
       if (!name || !pin || !role) {
         return reply.code(400).send({ error: "name, pin, role required" });
       }
+      const telegram = await checkTelegramId(telegram_id);
+      if (telegram.error)
+        return reply.code(telegram.code).send({ error: telegram.error });
       const pin_hash = await argon.hash(String(pin));
       const { rows } = await pool.query(
-        "INSERT INTO users (name, pin_hash, role, warehouse_id) VALUES ($1,$2,$3,$4) RETURNING id, name, role, is_active, warehouse_id",
-        [name, pin_hash, role, warehouse_id || null],
+        "INSERT INTO users (name, pin_hash, role, warehouse_id, telegram_id) VALUES ($1,$2,$3,$4,$5) RETURNING id, name, role, is_active, warehouse_id, telegram_id",
+        [name, pin_hash, role, warehouse_id || null, telegram.value],
       );
       await logAudit({
         action: "user_create",
@@ -138,7 +159,7 @@ export default async function settingsRoutes(fastify) {
       if (!["manager", "admin"].includes(req.user.role)) {
         return reply.code(403).send({ error: "Insufficient permissions" });
       }
-      const { name, pin, role, is_active, warehouse_id } = req.body;
+      const { name, pin, role, is_active, warehouse_id, telegram_id } = req.body;
       const { rows: existing } = await pool.query(
         "SELECT * FROM users WHERE id=$1",
         [req.params.id],
@@ -146,17 +167,25 @@ export default async function settingsRoutes(fastify) {
       if (!existing[0])
         return reply.code(404).send({ error: "User not found" });
 
+      let telegram = { value: existing[0].telegram_id };
+      if (telegram_id !== undefined) {
+        telegram = await checkTelegramId(telegram_id, req.params.id);
+        if (telegram.error)
+          return reply.code(telegram.code).send({ error: telegram.error });
+      }
+
       let pin_hash = existing[0].pin_hash;
       if (pin) pin_hash = await argon.hash(String(pin));
 
       const { rows } = await pool.query(
-        "UPDATE users SET name=$1, pin_hash=$2, role=$3, is_active=$4, warehouse_id=$5 WHERE id=$6 RETURNING id, name, role, is_active, warehouse_id",
+        "UPDATE users SET name=$1, pin_hash=$2, role=$3, is_active=$4, warehouse_id=$5, telegram_id=$6 WHERE id=$7 RETURNING id, name, role, is_active, warehouse_id, telegram_id",
         [
           name ?? existing[0].name,
           pin_hash,
           role ?? existing[0].role,
           is_active ?? existing[0].is_active,
           warehouse_id !== undefined ? (warehouse_id || null) : existing[0].warehouse_id,
+          telegram.value,
           req.params.id,
         ],
       );

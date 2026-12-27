@@ -57,6 +57,8 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { RouterLink, RouterView, useRouter, useRoute } from 'vue-router'
 import { useSessionStore } from './stores/session.js'
+import { useStatusStore } from './stores/status.js'
+import { useToast } from 'primevue/usetoast'
 import { useVirtualKeyboard } from './composables/useVirtualKeyboard.js'
 import StatusBar from './components/StatusBar.vue'
 import VirtualKeyboard from './components/VirtualKeyboard.vue'
@@ -65,6 +67,8 @@ import Toast from 'primevue/toast'
 import ConfirmDialog from 'primevue/confirmdialog'
 
 const session = useSessionStore()
+const status = useStatusStore()
+const toast = useToast()
 const router = useRouter()
 const route = useRoute()
 const { hide: hideKeyboard } = useVirtualKeyboard()
@@ -80,12 +84,22 @@ router.beforeEach((to, from) => {
   // }
 })
 
+const canDeliver = computed(() => ['manager', 'admin', 'warehouse'].includes(session.user?.role))
+
+// Announce new delivery orders on every screen
+watch(() => status.deliveryEvent, (event) => {
+  if (event?.is_new && session.isLoggedIn && canDeliver.value) {
+    toast.add({ severity: 'info', summary: 'Новый заказ на доставку', life: 10000 })
+  }
+})
+
 const navItems = computed(() => {
   const items = [
     { to: '/home', icon: 'pi pi-home', label: 'Главная' },
     { to: '/pos', icon: 'pi pi-shopping-cart', label: 'POS' },
     { to: '/transactions', icon: 'pi pi-list', label: 'Транзакции' },
   ]
+  if (canDeliver.value) items.push({ to: '/delivery', icon: 'pi pi-send', label: 'Доставка' })
   if (['manager', 'admin'].includes(session.user?.role)) {
     items.push({ to: '/categories', icon: 'pi pi-folder', label: 'Категории' })
     items.push({ to: '/inventory', icon: 'pi pi-box', label: 'Склад' })

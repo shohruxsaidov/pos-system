@@ -293,6 +293,9 @@ export async function printReceipt(txnId) {
     if (txn.discount > 0) {
       printer.println('Скидка:'.padEnd(colWidth) + `-${Number(txn.discount).toFixed(2)}`.padStart(8))
     }
+    if (txn.delivery_fee > 0) {
+      printer.println('Доставка:'.padEnd(colWidth) + `${Number(txn.delivery_fee).toFixed(2)}`.padStart(8))
+    }
     printer.bold(true)
     printer.println('ИТОГО:'.padEnd(colWidth) + `${Number(txn.total).toFixed(2)}`.padStart(8))
     printer.bold(false)

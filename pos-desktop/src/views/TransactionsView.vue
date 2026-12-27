@@ -161,6 +161,10 @@
             <span class="details-label">Налог</span>
             <span class="font-mono">{{ formatAmount(detailsTxn.tax) }}</span>
           </div>
+          <div class="details-row" v-if="detailsTxn.delivery_fee > 0">
+            <span class="details-label">Доставка</span>
+            <span class="font-mono">{{ formatAmount(detailsTxn.delivery_fee) }}</span>
+          </div>
           <div class="details-row details-total-row">
             <span class="details-label">Итого</span>
             <span class="font-mono details-total-val">{{ formatAmount(detailsTxn.total) }}</span>

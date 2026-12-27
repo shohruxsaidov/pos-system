@@ -572,3 +572,22 @@ pm2 save && pm2 startup          # persist + register OS startup (Windows)
 ```
 
 **Boot sequence:** PM2 starts on OS boot → Fastify :3000 + Vite preview :5173 → browser opens `http://localhost:5173` → connects `ws://localhost:3000/ws/status`.
+
+---
+
+## 22. Telegram Delivery
+
+Customers order in a Telegram mini app (`delivery-miniapp/`, Vue, uz/ru); staff handle orders in pos-desktop (`DeliveryView`), Flutter (`delivery_screen.dart`) and a Telegram staff chat.
+
+**Backend:** `routes/delivery.js` (API) → `services/deliveryService.js` (all order/stock/sale rules, synchronous `db.transaction`) and `services/deliveryBotService.js` (customer bot, notifications, staff chat buttons). Migration `008_delivery.sql`. Tests: `cd backend && pnpm test`.
+
+**Status flow:** `created → confirmed → packed → delivering → delivered`, or `cancelled`. Forward only, steps may be skipped, last two are final.
+- Leaving `created` requires `delivery_fee`, rechecks stock and deducts it. Cancelling afterwards returns it.
+- `delivered` requires `payment_method` (`cash|uzcard|humo`) and creates the POS transaction **without** touching stock. `transactions.delivery_fee` is part of `total`.
+- admin/manager: everything. warehouse: only after confirmation, no cancelling. Customer: may cancel until packed.
+
+**API:** customer — `/api/delivery/app/{me,catalog,orders,orders/:id/cancel}`, header `Authorization: tma <initData>`. Staff (JWT) — `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings`.
+
+**Settings** are `delivery_*` keys, hidden from `/api/settings`; the bot token is write-only. The bot must not share the owner bot's token. Staff chat users are matched by `users.telegram_id` (`/id` in the chat shows ids).
+
+**Deploy:** `cd delivery-miniapp && pnpm install && pnpm build` before starting the backend, which serves `dist/` at `/delivery/` (public HTTPS required by Telegram).

@@ -53,6 +53,14 @@ export async function broadcastStatus() {
   })
 }
 
+/** Push an event to every client. /ws/status has no login: send ids, never personal data. */
+export function broadcastEvent(message) {
+  const payload = JSON.stringify(message)
+  fastifyInstance?.websocketServer?.clients.forEach(client => {
+    if (client.readyState === 1) client.send(payload)
+  })
+}
+
 export function broadcastToDesktop(message) {
   if (desktopClients.size === 0) return false
 

@@ -98,6 +98,11 @@
             <button v-if="canManage" class="action-btn" @click="openEdit(product)" title="Редактировать">
               <i class="pi pi-pencil" />
             </button>
+            <button v-if="canManage" class="action-btn" :class="{ 'delivery-on': product.delivery_enabled }"
+              :aria-pressed="!!product.delivery_enabled" @click="toggleDelivery(product)"
+              :title="product.delivery_enabled ? 'Убрать из доставки' : 'Добавить в доставку'">
+              <i class="pi pi-send" />
+            </button>
             <button v-if="canManage" class="action-btn" @click="openStockAdjust(product)" title="Коррект. склада">
               <i class="pi pi-chart-line" />
             </button>
@@ -214,6 +219,11 @@
             <span class="field-hint">0 — без порядка (по алфавиту в конце)</span>
           </div>
         </div>
+        <div class="field-group">
+          <label class="field-label">Доступен для доставки</label>
+          <ToggleSwitch v-model="form.delivery_enabled" />
+          <span class="field-hint">Клиенты заказывают только целые единицы — не включайте для товара на развес.</span>
+        </div>
       </div>
 
       <template #footer>
@@ -290,6 +300,7 @@ import Select from 'primevue/select'
 import Drawer from 'primevue/drawer'
 import Dialog from 'primevue/dialog'
 import Toast from 'primevue/toast'
+import ToggleSwitch from 'primevue/toggleswitch'
 
 const api = useApi()
 const toast = useToast()
@@ -323,7 +334,8 @@ let searchTimeout = null
 const tabs = [
   { label: 'Все', value: 'all' },
   { label: 'Мало', value: 'low' },
-  { label: 'Дефицит', value: 'oversold' }
+  { label: 'Дефицит', value: 'oversold' },
+  { label: 'В доставке', value: 'delivery' }
 ]
 
 const adjustReasons = ['Корректировка приёма', 'Повреждено', 'Корректировка счёта', 'Возврат поставщику', 'Другое']
@@ -331,7 +343,7 @@ const UNITS = ['шт', 'кг', 'г', 'л', 'упак', 'коробка']
 
 const defaultForm = () => ({
   name: '', barcodes: [], price: '', cost: '', stock_qty: 0,
-  unit: 'шт', category_id: null, image_url: '', low_stock_threshold: 5, sort_order: 0
+  unit: 'шт', category_id: null, image_url: '', low_stock_threshold: 5, sort_order: 0, delivery_enabled: false
 })
 
 const form = ref(defaultForm())
@@ -474,6 +486,7 @@ function openEdit(product) {
   editingProduct.value = product
   form.value = {
     ...product,
+    delivery_enabled: !!product.delivery_enabled,
     barcodes: Array.isArray(product.barcodes) ? product.barcodes.map(b => ({ ...b })) : []
   }
   showDrawer.value = true
@@ -521,6 +534,17 @@ async function saveProduct() {
     toast.add({ severity: 'error', summary: 'Ошибка', detail: e.message, life: 3000 })
   } finally {
     saving.value = false
+  }
+}
+
+async function toggleDelivery(product) {
+  const enabled = !product.delivery_enabled
+  try {
+    await api.put(`/api/products/${product.id}`, { delivery_enabled: enabled })
+    product.delivery_enabled = enabled ? 1 : 0
+    toast.add({ severity: 'success', summary: enabled ? 'Добавлено в доставку' : 'Убрано из доставки', detail: product.name, life: 2000 })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Ошибка', detail: e.message, life: 3000 })
   }
 }
 
@@ -619,6 +643,8 @@ function stockBadgeClass(qty, threshold = 5) {
 </script>
 
 <style scoped>
+.product-card .action-btn.delivery-on { background: var(--success-bg); color: var(--success); }
+
 .inventory-view {
   display: flex;
   flex-direction: column;

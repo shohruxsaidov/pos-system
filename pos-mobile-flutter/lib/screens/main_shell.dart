@@ -7,6 +7,7 @@ import '../providers/connectivity_provider.dart';
 import '../providers/offline_draft_provider.dart';
 import '../providers/warehouse_provider.dart';
 import 'ai_chat_screen.dart';
+import 'delivery_screen.dart';
 import 'sales_screen.dart';
 import 'incoming_screen.dart';
 import 'inventory_screen.dart';
@@ -271,6 +272,17 @@ class _MainShellState extends ConsumerState<MainShell> {
       'offlineDisabled': false,
     });
 
+    // Same roles as STAFF_ROLES in the backend's deliveryService.js
+    if (role == 'manager' || role == 'admin' || role == 'warehouse') {
+      tabs.add({
+        'id': 'delivery',
+        'label': 'Доставка',
+        'icon': Icons.local_shipping_outlined,
+        'activeIcon': Icons.local_shipping,
+        'offlineDisabled': true,
+      });
+    }
+
     // Sales/stock analytics — manager+ only, needs the network.
     if (role == 'manager' || role == 'admin') {
       tabs.add({
@@ -296,6 +308,9 @@ class _MainShellState extends ConsumerState<MainShell> {
     screens.add(const InventoryScreen());
 
     // Keep index-aligned with _buildTabs.
+    if (role == 'manager' || role == 'admin' || role == 'warehouse') {
+      screens.add(const DeliveryScreen());
+    }
     if (role == 'manager' || role == 'admin') {
       screens.add(const AiChatScreen());
     }
