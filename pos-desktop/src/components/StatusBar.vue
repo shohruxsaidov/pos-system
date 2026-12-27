@@ -11,7 +11,7 @@
       </div>
       <div class="status-pill" :class="printerClass">
         <span class="status-dot" />
-        <span>Принтер</span>
+        <span>{{ status.printer === 'disabled' ? 'Печать выключена' : 'Принтер' }}</span>
       </div>
     </div>
     <div class="status-info">
@@ -61,6 +61,7 @@ const dbClass = computed(() => {
 
 const printerClass = computed(() => {
   if (status.printer === 'ok') return 'pill-success'
+  if (status.printer === 'disabled') return 'pill-off'
   if (status.printer === 'not_configured') return 'pill-warn'
   if (status.printer === 'disconnected') return 'pill-danger'
   return 'pill-warn'
@@ -112,6 +113,16 @@ const syncClass = computed(() => {
   background: var(--success-bg);
   color: var(--success);
   border-color: var(--success-border);
+}
+
+.pill-off {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-color: var(--border-default);
+}
+
+.pill-off .status-dot {
+  background: var(--text-muted);
 }
 
 .pill-success .status-dot {

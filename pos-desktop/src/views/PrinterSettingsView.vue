@@ -13,8 +13,12 @@
           </div>
           <div>
             <div class="printer-card-title">Принтер чеков</div>
-            <div class="printer-card-desc">Используется при продаже</div>
+            <div class="printer-card-desc">
+              {{ printingEnabled ? 'Используется при продаже' : 'Печать выключена — чеки не печатаются' }}
+            </div>
           </div>
+          <ToggleSwitch class="printer-toggle" aria-label="Печать чеков" :model-value="printingEnabled"
+            :disabled="!loaded || toggling" @update:model-value="setPrinting" />
         </div>
 
         <div class="settings-form">
@@ -75,12 +79,13 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useApi } from '../composables/useApi.js'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
+import ToggleSwitch from 'primevue/toggleswitch'
 import Dialog from 'primevue/dialog'
 import Toast from 'primevue/toast'
 
@@ -89,6 +94,9 @@ const toast = useToast()
 
 const settings = ref({})
 const saving = ref(false)
+const loaded = ref(false)
+const toggling = ref(false)
+const printingEnabled = computed(() => settings.value.printer_enabled !== 'false')
 
 const detecting = ref(false)
 const testingPrinter = ref(false)
@@ -101,8 +109,23 @@ const foundPrinters = ref([])
 onMounted(async () => {
   try {
     settings.value = await api.get('/api/settings')
+    loaded.value = true
   } catch (e) { }
 })
+
+// Applies at once, without the other unsaved fields.
+async function setPrinting(on) {
+  toggling.value = true
+  try {
+    await api.put('/api/settings', { printer_enabled: String(on) })
+    settings.value.printer_enabled = String(on)
+    toast.add({ severity: 'success', summary: on ? 'Печать чеков включена' : 'Печать чеков выключена', life: 2000 })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Ошибка', detail: e.message, life: 3000 })
+  } finally {
+    toggling.value = false
+  }
+}
 
 async function saveSettings() {
   saving.value = true
@@ -207,6 +230,11 @@ async function testPrint() {
   font-size: 20px;
   flex-shrink: 0;
   box-shadow: var(--shadow-accent);
+}
+
+.printer-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .printer-card-title {

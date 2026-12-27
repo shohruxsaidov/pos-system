@@ -95,7 +95,7 @@
       </div>
 
       <!-- Receipt Toggle -->
-      <div class="receipt-toggle">
+      <div v-if="status.printer !== 'disabled'" class="receipt-toggle">
         <label class="field-label">Печать чека</label>
         <ToggleSwitch v-model="printReceipt" />
       </div>
@@ -112,6 +112,7 @@
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
 import { useCartStore } from '../stores/cart.js'
+import { useStatusStore } from '../stores/status.js'
 import { useVirtualKeyboard } from '../composables/useVirtualKeyboard.js'
 import NumPad from './NumPad.vue'
 import Dialog from 'primevue/dialog'
@@ -133,6 +134,7 @@ const visible = computed({
 })
 
 const cart = useCartStore()
+const status = useStatusStore()
 const splits = ref([{ method: 'cash', cardType: null }])
 const printReceipt = ref(true)
 const processing = ref(false)

@@ -26,10 +26,11 @@ async function getReceiptFooter() {
 
 async function getPrinterConfig() {
   const { rows } = await pool.query(
-    `SELECT key, value FROM settings WHERE key IN ('printer_type', 'printer_address', 'printer_paper_width')`
+    `SELECT key, value FROM settings WHERE key IN ('printer_enabled', 'printer_type', 'printer_address', 'printer_paper_width')`
   )
   const map = Object.fromEntries(rows.map(r => [r.key, r.value]))
   return {
+    enabled: map.printer_enabled !== 'false', // on unless switched off
     type: map.printer_type === 'STAR' ? PrinterTypes.STAR : PrinterTypes.EPSON,
     address: map.printer_address || '',
     paperWidth: map.printer_paper_width || '58mm'
@@ -171,6 +172,7 @@ async function checkRawPrinter(address, type) {
 export async function getPrinterStatus() {
   try {
     const config = await getPrinterConfig()
+    if (!config.enabled) return { connected: false, reason: 'disabled' }
     if (!config.address) return { connected: false, reason: 'not_configured' }
 
     if (config.address.startsWith('cups:'))
@@ -234,8 +236,10 @@ async function printViaWindowsShare(printerName, buildFn) {
 
 // ── Receipt printing ──────────────────────────────────────────────────────────
 
+/** Does nothing while receipt printing is switched off in the settings. */
 export async function printReceipt(txnId) {
   const config = await getPrinterConfig()
+  if (!config.enabled) return
   if (!config.address) throw new Error('Printer not configured')
 
   const storeName = await getStoreName()
