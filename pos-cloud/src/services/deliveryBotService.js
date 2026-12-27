@@ -363,8 +363,8 @@ export async function handleMessage(msg) {
       prompt?.from?.id === botId &&
       prompt.text?.startsWith(FEE_PROMPT) &&
       /DLV-\d+-\d+/.exec(prompt.text)?.[0];
-    if (ref) await handleFeeReply(msg, ref);
-    return;
+    if (ref) return handleFeeReply(msg, ref);
+    // A private staff chat falls through: its owner may also be a customer.
   }
 
   if (msg.chat.type !== "private") return;

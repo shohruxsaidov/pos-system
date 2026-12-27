@@ -144,6 +144,12 @@ test("someone else's contact is not accepted", async () => {
   assert.equal((await asCustomer("GET", "/me")).json().customer.phone, null);
 });
 
+test("someone whose private chat is the staff chat can still be a customer", async () => {
+  await setting("staff_chat_id", "42");
+  await sharePhone(42);
+  assert.equal((await asCustomer("GET", "/me")).json().customer.phone, "+998901234567");
+});
+
 test("creating keeps stock, ignores client prices and is idempotent", async () => {
   const first = await newOrder({ client_ref: "same", items: [{ product_id: 1, qty: 2, price: 1 }] });
   assert.equal(first.statusCode, 201);
