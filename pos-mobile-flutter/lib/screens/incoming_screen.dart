@@ -1151,6 +1151,13 @@ class _ManualAddSheetState extends State<_ManualAddSheet> {
                                                 fontWeight: FontWeight.w600,
                                               ),
                                             ),
+                                            Text(formatPrice(p['price']) ?? '',
+                                              style: const TextStyle(
+                                                color: AppColors.textPrimary,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
                                             const SizedBox(height: 4),
                                             HighlightText(
                                               text: '${p['barcode'] ?? '—'} · ${p['unit'] ?? 'шт'}',
