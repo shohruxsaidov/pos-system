@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_courier/api.dart';
 import 'package:pos_courier/app_state.dart';
 import 'package:pos_courier/format.dart';
+import 'package:pos_courier/version.dart';
 
 import 'fakes.dart';
 
@@ -30,6 +31,31 @@ void main() {
     expect(formatPrice(1000000), '1\u00A0000\u00A0000.00');
     expect([1, 2, 5, 11, 21, 112].map((n) => plural(n, 'заказ', 'заказа', 'заказов').split(' ')[1]),
         ['заказ', 'заказа', 'заказов', 'заказов', 'заказ', 'заказов']);
+  });
+
+  test('versions are compared as numbers', () {
+    expect(isNewer('0.0.10', '0.0.9'), isTrue);
+    expect(isNewer('0.1', '0.0.19'), isTrue);
+    for (final same in ['0.0.9', '0.0.9.0', '0.0.8']) {
+      expect(isNewer(same, '0.0.9'), isFalse, reason: same);
+    }
+  });
+
+  test('finds an update and says when the check fails', () async {
+    final cloud = FakeCloud(version: '0.0.9')..latestVersion = '0.0.10';
+    await cloud.state.signIn('https://cloud.test', 'GOOD'); // checks by itself
+    await pumpEventQueue();
+    expect(cloud.state.updateVersion, '0.0.10');
+    cloud.state.dismissUpdate();
+    await cloud.state.checkUpdate();
+    expect(cloud.state.updateDismissed, isTrue);
+    cloud.latestVersion = '0.0.11';
+    await cloud.state.checkUpdate();
+    expect((cloud.state.updateVersion, cloud.state.updateDismissed), ('0.0.11', false));
+    cloud.latestVersion = null;
+    await expectLater(cloud.state.checkUpdate(), throwsA(isA<ApiException>()));
+    expect((cloud.state.signedIn, cloud.state.updateVersion), (true, '0.0.11'));
+    cloud.state.dispose();
   });
 
   test('stays signed in after a restart', () async {

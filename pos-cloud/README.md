@@ -77,6 +77,8 @@ If pos-cloud runs in Docker, `127.0.0.1` is the container itself: use `--network
 
 `build.sh` in `pos-mobile-flutter` and `pos-courier-flutter` puts APKs into `releases/`, named `<app>-v<version>.apk`. pos-cloud serves the newest version of each at `/apps/admin-pos.apk` and `/apps/courier.apk`; these addresses are public and never change. Managers get QR codes for them in pos-desktop → Настройки → Приложения.
 
+Both apps look for a newer version at launch and every hour, and offer to download it. They know their own version only when built with `build.sh`.
+
 To release: raise `version.txt`, run `build.sh`, commit the APK, then rebuild and redeploy the pos-cloud image. The image contains only the newest APK of each app.
 
 ---
@@ -226,7 +228,7 @@ To connect a shop: pos-desktop → Настройки → Доставка → e
   - `GET orders` — `{ available, mine }`; `GET today` — deliveries and money by payment method
   - `POST orders/:id/take`, `POST orders/:id/release`, `POST orders/:id/status`
 - `/delivery/images/:name` — product photos, public
-- `/apps/:id.apk` — newest Android app, public
+- `/apps/:id.apk` — newest Android app, public; `/apps/:id/latest` — `{ version, size }`
 - `/api/delivery/pos/*` — the shop's POS backend, `X-Api-Key`
   - `POST sync` — `{ ack: [event uid], catalog? }` → `{ events, catalog_hash }`
   - `POST images` — raw JPG, PNG or WebP up to 5 MB → `{ url }`

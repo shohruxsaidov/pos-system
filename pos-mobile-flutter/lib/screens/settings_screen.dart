@@ -6,6 +6,7 @@ import '../config/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/offline_draft_provider.dart';
+import '../widgets/app_update.dart';
 import 'ai_settings_screen.dart';
 import 'offline_draft_screen.dart';
 import 'qr_scanner_screen.dart';
@@ -250,6 +251,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 12),
           ],
+
+          const UpdateTile(),
+          const SizedBox(height: 12),
 
           // Logout
           OutlinedButton.icon(

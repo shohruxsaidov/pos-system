@@ -47,9 +47,11 @@ test('downloads the newest APK without a login, also in parts', async () => {
 test('a new release is served at the same address', async () => {
   writeFileSync(join(dir, 'admin-pos-v0.1.0.apk'), 'new')
   assert.equal((await app.inject('/apps/admin-pos.apk')).body, 'new')
+  assert.deepEqual((await app.inject('/apps/admin-pos/latest')).json(), { version: '0.1.0', size: 3 })
 })
 
 test('missing and unknown apps are 404', async () => {
   for (const id of ['courier', 'x', '..%2f..%2fetc%2fpasswd'])
-    assert.equal((await app.inject(`/apps/${id}.apk`)).statusCode, 404)
+    for (const path of [`${id}.apk`, `${id}/latest`])
+      assert.equal((await app.inject(`/apps/${path}`)).statusCode, 404)
 })

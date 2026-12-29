@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/offline_draft_provider.dart';
 import '../providers/warehouse_provider.dart';
+import '../widgets/app_update.dart';
 import 'ai_chat_screen.dart';
 import 'delivery_screen.dart';
 import 'sales_screen.dart';
@@ -108,6 +109,8 @@ class _MainShellState extends ConsumerState<MainShell> {
               children: screens,
             ),
           ),
+
+          const UpdateBanner(),
         ],
       ),
       bottomNavigationBar: Container(

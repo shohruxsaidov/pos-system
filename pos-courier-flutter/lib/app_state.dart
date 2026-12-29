@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'version.dart';
 
 /// Where the sign-in is kept between launches.
 class SessionStore {
@@ -19,6 +20,7 @@ class SessionStore {
 
 class AppState extends ChangeNotifier {
   static const pollEvery = Duration(seconds: 10);
+  static const checkUpdateEvery = Duration(hours: 1);
 
   final Api api;
   final SessionStore store;
@@ -26,7 +28,10 @@ class AppState extends ChangeNotifier {
   /// Called when a new order can be taken.
   final VoidCallback? onNewOrder;
 
-  AppState({Api? api, SessionStore? store, this.onNewOrder})
+  /// The installed version; empty in development builds.
+  final String version;
+
+  AppState({Api? api, SessionStore? store, this.onNewOrder, this.version = appVersion})
       : api = api ?? Api(),
         store = store ?? SessionStore();
 
@@ -51,6 +56,14 @@ class AppState extends ChangeNotifier {
 
   /// Orders whose last change got no answer: it may have been saved.
   final _unsure = <int>{};
+
+  /// A newer version to download, if there is one.
+  String? updateVersion;
+  bool updateDismissed = false;
+  DateTime? _updateChecked;
+
+  /// APKs can only be installed on Android.
+  bool get canUpdate => version.isNotEmpty && defaultTargetPlatform == TargetPlatform.android;
 
   Timer? _timer;
   int _request = 0;
@@ -134,6 +147,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> refresh() async {
     if (!signedIn || _acting) return;
+    _checkUpdateIfDue();
     final request = ++_request;
     try {
       final data = await api.get('/orders');
@@ -185,6 +199,29 @@ class AppState extends ChangeNotifier {
 
   void dismissNotices() {
     notices.clear();
+    notifyListeners();
+  }
+
+  // ── Updates ────────────────────────────────────────────────────
+
+  void _checkUpdateIfDue() {
+    final last = _updateChecked;
+    if (!canUpdate || last != null && DateTime.now().difference(last) < checkUpdateEvery) return;
+    _updateChecked = DateTime.now(); // a failed check waits for the next one too
+    unawaited(checkUpdate().catchError((_) {}));
+  }
+
+  Future<void> checkUpdate() async {
+    final latest = await api.latestVersion();
+    final next = isNewer(latest, version) ? latest : null;
+    if (next == updateVersion) return;
+    updateVersion = next;
+    updateDismissed = false;
+    notifyListeners();
+  }
+
+  void dismissUpdate() {
+    updateDismissed = true;
     notifyListeners();
   }
 

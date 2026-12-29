@@ -24,6 +24,22 @@ class Api {
   Future<dynamic> post(String path, [Map<String, dynamic>? body]) =>
       _send('POST', path, body ?? const {});
 
+  /// The newest published version of this app. Public, so no token is sent.
+  Future<String> latestVersion() async {
+    try {
+      final res = await _client
+          .get(Uri.parse('$server/apps/courier/latest'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) return jsonDecode(res.body)['version'] as String;
+    } catch (_) {
+      // Reported below
+    }
+    throw const ApiException('network', 'Не удалось проверить обновления');
+  }
+
+  /// The browser downloads the newest APK from here.
+  Uri get downloadUrl => Uri.parse('$server/apps/courier.apk');
+
   Future<dynamic> _send(String method, String path, [Object? body]) async {
     final http.Response res;
     final dynamic data;

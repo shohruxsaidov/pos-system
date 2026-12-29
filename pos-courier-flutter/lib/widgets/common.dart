@@ -33,6 +33,9 @@ Future<void> _launch(BuildContext context, List<Uri> options) async {
   if (context.mounted) showMessage(context, 'Не удалось открыть приложение');
 }
 
+/// The browser downloads the file; Android then offers to install it.
+Future<void> downloadUpdate(BuildContext context, Uri url) => _launch(context, [url]);
+
 Future<void> callPhone(BuildContext context, String phone) =>
     _launch(context, [Uri(scheme: 'tel', path: phone)]);
 

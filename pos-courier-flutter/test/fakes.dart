@@ -49,11 +49,16 @@ class FakeCloud {
   bool validToken = true;
   bool down = false;
 
+  /// The newest published app; null when the cloud has none.
+  String? latestVersion;
+  final String version;
+  FakeCloud({this.version = ''});
+
   /// Saves the next change but loses the answer.
   bool loseAnswer = false;
 
   late final state = AppState(
-      api: Api(MockClient(_handle)), store: MemoryStore(), onNewOrder: () => alerts++);
+      api: Api(MockClient(_handle)), store: MemoryStore(), onNewOrder: () => alerts++, version: version);
   int alerts = 0;
 
   Future<http.Response> _handle(http.Request req) async {
@@ -61,6 +66,9 @@ class FakeCloud {
     http.Response json(Object body, [int status = 200]) => http.Response.bytes(
         utf8.encode(jsonEncode(body)), status, headers: {'content-type': 'application/json'});
     final path = req.url.path.replaceFirst('/api/delivery/courier', '');
+    if (path == '/apps/courier/latest') {
+      return latestVersion == null ? json({'code': 'not_found'}, 404) : json({'version': latestVersion});
+    }
     if (path == '/login') {
       if (jsonDecode(req.body)['code'] != 'GOOD') {
         return json({'code': 'invalid_code', 'error': 'Код не подошёл'}, 400);

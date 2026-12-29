@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../models.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import 'order_screen.dart';
 
@@ -18,6 +19,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
   int? _taking;
   String? _todayError;
+  bool _checkingUpdate = false;
 
   AppState get state => widget.state;
 
@@ -41,6 +43,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() => _taking = null);
     if (ok) _open(0);
+  }
+
+  Future<void> _checkUpdate() async {
+    setState(() => _checkingUpdate = true);
+    final ok = await attempt(context, state.checkUpdate);
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+    if (ok && state.updateVersion == null) showMessage(context, 'Установлена последняя версия');
   }
 
   Future<void> _signOut() async {
@@ -91,6 +101,16 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icons.info_outline,
             text: state.notices.join('\n'),
             onClose: state.dismissNotices,
+          ),
+        if (state.updateVersion != null && !state.updateDismissed)
+          _Banner(
+            color: popYellow,
+            textColor: onPop,
+            icon: Icons.system_update,
+            text: 'Доступна версия ${state.updateVersion}',
+            actionLabel: 'Скачать',
+            onAction: () => downloadUpdate(context, state.api.downloadUrl),
+            onClose: state.dismissUpdate,
           ),
         Expanded(
           child: RefreshIndicator(
@@ -231,6 +251,18 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
+      if (state.canUpdate) ...[
+        const SizedBox(height: 12),
+        Text('Версия ${state.version}', textAlign: TextAlign.center, style: hint),
+        if (state.updateVersion != null)
+          TextButton(
+              onPressed: () => downloadUpdate(context, state.api.downloadUrl),
+              child: Text('Скачать версию ${state.updateVersion}'))
+        else
+          TextButton(
+              onPressed: _checkingUpdate ? null : _checkUpdate,
+              child: Text(_checkingUpdate ? 'Проверяем…' : 'Проверить обновления')),
+      ],
     ];
   }
 }
@@ -306,12 +338,15 @@ class _Banner extends StatelessWidget {
   final Color color, textColor;
   final IconData icon;
   final String text;
-  final VoidCallback? onClose;
+  final String? actionLabel;
+  final VoidCallback? onAction, onClose;
   const _Banner(
       {required this.color,
       required this.textColor,
       required this.icon,
       required this.text,
+      this.actionLabel,
+      this.onAction,
       this.onClose});
 
   @override
@@ -322,7 +357,22 @@ class _Banner extends StatelessWidget {
         child: Row(children: [
           Icon(icon, color: textColor),
           const SizedBox(width: 12),
-          Expanded(child: Text(text, style: TextStyle(fontSize: 15, color: textColor))),
+          Expanded(
+            // The action wraps under the text on small screens.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(text, style: TextStyle(fontSize: 15, color: textColor)),
+                if (actionLabel != null)
+                  TextButton(
+                      onPressed: onAction,
+                      style: TextButton.styleFrom(foregroundColor: textColor),
+                      child: Text(actionLabel!,
+                          style: const TextStyle(fontWeight: FontWeight.w700))),
+              ],
+            ),
+          ),
           if (onClose != null)
             IconButton(
                 tooltip: 'Закрыть', onPressed: onClose, icon: Icon(Icons.close, color: textColor)),

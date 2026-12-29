@@ -123,8 +123,9 @@ export default async function deliveryRoutes(fastify) {
   });
 
   // ── Android apps, downloaded by phones straight from the cloud ─
+  // For any login: the staff app looks here for updates.
 
-  fastify.get("/api/delivery/apps", manager, async () => {
+  fastify.get("/api/delivery/apps", { onRequest: [fastify.authenticate] }, async () => {
     const { url } = getCloudConfig();
     const apps = await cloudRequest("GET", "/api/delivery/pos/apps");
     return apps.map((app) => ({ ...app, url: `${url}${app.url}` }));
