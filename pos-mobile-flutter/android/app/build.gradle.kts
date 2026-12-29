@@ -22,6 +22,12 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // On JDK 17 lint crashes on image_picker's sources (List.removeLast is
+        // Java 21) and fails the whole release build.
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
