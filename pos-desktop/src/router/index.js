@@ -61,6 +61,12 @@ const routes = [
     meta: { requiresAuth: true, roles: ["manager", "admin", "warehouse"] },
   },
   {
+    path: "/delivery/products",
+    name: "delivery-products",
+    component: () => import("../views/DeliveryProductsView.vue"),
+    meta: { requiresAuth: true, roles: ["manager", "admin"] },
+  },
+  {
     path: "/customers",
     name: "customers",
     component: () => import("../views/CustomersView.vue"),

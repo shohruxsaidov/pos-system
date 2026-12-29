@@ -69,6 +69,25 @@ export default async function deliveryRoutes(fastify) {
     return order;
   });
 
+  // ── Products offered for delivery ──────────────────────────────
+  // Local data, so this works without the cloud. Same order as in the mini
+  // app, with the stock of the delivery warehouse.
+
+  fastify.get("/api/delivery/products", manager, async () =>
+    db
+      .prepare(
+        `SELECT p.id, p.name, p.price, p.unit, p.image_url, p.low_stock_threshold,
+                c.name AS category_name, COALESCE(ws.stock_qty, 0) AS stock_qty,
+                (SELECT group_concat(barcode, ' ') FROM product_barcodes WHERE product_id=p.id) AS barcodes
+         FROM products p
+         LEFT JOIN categories c ON c.id=p.category_id
+         LEFT JOIN warehouse_stock ws ON ws.product_id=p.id AND ws.warehouse_id=?
+         WHERE p.is_active=1 AND p.delivery_enabled=1
+         ORDER BY CASE WHEN p.sort_order > 0 THEN 0 ELSE 1 END, p.sort_order, p.name, p.id`,
+      )
+      .all(getDeliveryWarehouseId()),
+  );
+
   // ── Connection to pos-cloud ────────────────────────────────────
 
   // The key is write-only, like the bot token.

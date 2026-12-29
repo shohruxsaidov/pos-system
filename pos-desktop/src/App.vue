@@ -101,6 +101,7 @@ const navItems = computed(() => {
   ]
   if (canDeliver.value) items.push({ to: '/delivery', icon: 'pi pi-send', label: 'Доставка' })
   if (['manager', 'admin'].includes(session.user?.role)) {
+    items.push({ to: '/delivery/products', icon: 'pi pi-shopping-bag', label: 'Товары доставки' })
     items.push({ to: '/categories', icon: 'pi pi-folder', label: 'Категории' })
     items.push({ to: '/inventory', icon: 'pi pi-box', label: 'Склад' })
     items.push({ to: '/reports', icon: 'pi pi-chart-bar', label: 'Отчёты' })

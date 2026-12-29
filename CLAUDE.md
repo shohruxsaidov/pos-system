@@ -594,7 +594,7 @@ Telegram customers/staff ──┘                        (stock, sales)
 - admin/manager: everything. warehouse: only after confirmation, no cancelling. Customer: may cancel until packed.
 - If the shop is offline, ordering and the staff chat keep working; stock and sales catch up later. Without the cloud, delivery is unavailable and the rest of the POS works.
 
-**Backend API:** `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings` (bot, hours; stored in the cloud), `GET|PUT /api/delivery/cloud` (connection).
+**Backend API:** `GET /api/delivery/products` (desktop page `DeliveryProductsView`), `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings` (bot, hours; stored in the cloud), `GET|PUT /api/delivery/cloud` (connection).
 
 **Product photos:** desktop and Flutter upload to `POST /api/products/image` → `cloudClient` → pos-cloud `routes/images.js` → RustFS (`pos-cloud/rustfs/`, private). `products.image_url` holds a path, `/delivery/images/<sha256>.<ext>`, served by the cloud (mini app) and proxied by the backend (staff apps).
 

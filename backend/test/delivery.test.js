@@ -245,3 +245,16 @@ test("bot settings go to the cloud; the owner bot's token is refused", async () 
   assert.deepEqual([call.body.enabled, call.body.app_url], [true, `${URL_}/delivery/`]);
   assert.ok(!db.prepare("SELECT 1 FROM settings WHERE key='delivery_bot_token'").get());
 });
+
+test("the delivery product list shows the delivery warehouse's stock, without the cloud", async () => {
+  const get = (role) => asStaff(role, "GET", "/api/delivery/products");
+  db.exec("INSERT OR IGNORE INTO warehouses (id, name) VALUES (2,'Second'); UPDATE products SET sort_order=1 WHERE id=2");
+  db.exec("INSERT INTO warehouse_stock (warehouse_id,product_id,stock_qty) VALUES (2,1,4)");
+  setting("cloud_url", "");
+  setting("delivery_warehouse_id", "2");
+  const list = (await get("manager")).json();
+  setting("delivery_warehouse_id", "1");
+  assert.deepEqual(list.map((p) => [p.id, p.stock_qty]), [[2, 0], [1, 4]]);
+  assert.equal(cloud.calls.length, 0);
+  assert.equal((await get("warehouse")).statusCode, 403);
+});
