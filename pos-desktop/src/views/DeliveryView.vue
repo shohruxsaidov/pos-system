@@ -5,10 +5,14 @@
         <h1 class="view-title">Доставка</h1>
         <p class="view-subtitle">Активных заказов: {{ activeCount }}</p>
       </div>
-      <IconField>
-        <InputIcon class="pi pi-search" />
-        <InputText v-model="search" placeholder="Номер, телефон, имя" @input="onSearch" />
-      </IconField>
+      <div class="header-actions">
+        <IconField>
+          <InputIcon class="pi pi-search" />
+          <InputText v-model="search" placeholder="Номер, телефон, имя" @input="onSearch" />
+        </IconField>
+        <Button v-if="isManager" label="Курьеры" icon="pi pi-users" class="p-button-secondary"
+          @click="showCouriers = true" />
+      </div>
     </div>
 
     <div class="filter-tabs">
@@ -37,7 +41,9 @@
         <Column header="Адрес">
           <template #body="{ data }"><div class="address-cell">{{ data.address }}</div></template>
         </Column>
-        <Column header="Позиций" style="width:100px" field="item_count" />
+        <Column header="Курьер" style="width:140px">
+          <template #body="{ data }">{{ data.courier_name || '—' }}</template>
+        </Column>
         <Column header="Итого" style="width:150px">
           <template #body="{ data }"><span class="font-mono">{{ formatPrice(data.total) }}</span></template>
         </Column>
@@ -69,6 +75,15 @@
           </a>
           <div v-if="order.comment" class="comment">{{ order.comment }}</div>
           <div v-if="order.cancel_reason" class="comment">Причина отмены: {{ order.cancel_reason }}</div>
+        </section>
+
+        <section v-if="canAssign || order.courier_name" class="block">
+          <label class="field-label" for="order-courier">Курьер</label>
+          <Select v-if="canAssign" input-id="order-courier" :model-value="order.courier_id" :options="courierOptions"
+            option-label="name" option-value="id" placeholder="Возьмёт любой курьер" :loading="assigning"
+            :disabled="assigning" :show-clear="order.courier_id !== null && order.status !== 'delivering'"
+            empty-message="Курьеров пока нет" @update:model-value="assign" />
+          <div v-else>{{ order.courier_name }}</div>
         </section>
 
         <section class="block">
@@ -108,6 +123,8 @@
       </template>
     </Drawer>
 
+    <CouriersDialog v-model:visible="showCouriers" @changed="loadCouriers" />
+
     <Dialog v-model:visible="showAction" modal :header="target ? STATUS[target].action : ''" :style="{ width: '440px' }">
       <form id="delivery-action" class="action-form" @submit.prevent="submit">
         <div v-if="needsFee" class="field-group">
@@ -139,8 +156,10 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useApi } from '../composables/useApi.js'
+import { useSessionStore } from '../stores/session.js'
 import { useStatusStore } from '../stores/status.js'
 import { useToast } from 'primevue/usetoast'
+import CouriersDialog from '../components/CouriersDialog.vue'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
@@ -149,6 +168,7 @@ import Drawer from 'primevue/drawer'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 
@@ -208,6 +228,38 @@ const needsFee = computed(() => order.value?.status === 'created' && target.valu
 const canSubmit = computed(() =>
   (!needsFee.value || (fee.value !== '' && Number(fee.value) >= 0)) &&
   (target.value !== 'delivered' || !!method.value))
+
+// ── Couriers ──
+const session = useSessionStore()
+const isManager = computed(() => ['admin', 'manager'].includes(session.user?.role))
+const showCouriers = ref(false)
+const couriers = ref([])
+const assigning = ref(false)
+const canAssign = computed(() =>
+  isManager.value && ['confirmed', 'packed', 'delivering'].includes(order.value?.status))
+// The current courier stays listed even if switched off since.
+const courierOptions = computed(() =>
+  couriers.value.filter((c) => c.is_active || c.id === order.value?.courier_id))
+
+async function loadCouriers() {
+  if (!isManager.value) return
+  try {
+    couriers.value = await api.get('/api/delivery/couriers')
+  } catch { /* the orders request reports the same problem */ }
+}
+
+async function assign(courierId) {
+  const { id } = order.value
+  assigning.value = true
+  try {
+    const { courier_name } = await api.put(`/api/delivery/orders/${id}/courier`, { courier_id: courierId ?? null })
+    toast.add({ severity: 'success', summary: courier_name ? `Курьер: ${courier_name}` : 'Курьер снят', life: 2000 })
+  } catch (e) { showError(e) } finally {
+    assigning.value = false
+  }
+  if (showOrder.value && order.value?.id === id) await open(id)
+  load()
+}
 
 const showError = (e) => toast.add({ severity: 'error', summary: 'Ошибка', detail: e.message, life: 5000 })
 
@@ -299,7 +351,10 @@ function formatDate(d) {
   return new Date(d).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadCouriers()
+})
 </script>
 
 <style scoped>
@@ -307,6 +362,8 @@ onMounted(load)
 .view-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .view-title { font-size: 24px; font-weight: 800; color: var(--text-primary); }
 .view-subtitle { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+
+.header-actions { display: flex; align-items: center; gap: 10px; }
 
 .filter-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .filter-tab {

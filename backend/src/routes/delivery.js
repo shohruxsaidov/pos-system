@@ -69,6 +69,59 @@ export default async function deliveryRoutes(fastify) {
     return order;
   });
 
+  // ── Couriers, kept in the cloud ────────────────────────────────
+  // They use their own app and are not POS users.
+
+  const courierPath = (id) => `/api/delivery/pos/couriers/${encodeURIComponent(id)}`;
+  const logCourier = (req, action, courier, details) =>
+    logAudit({
+      action,
+      actor: req.user,
+      target: { type: "courier", id: courier.id, name: courier.name },
+      details,
+      ip: req.ip,
+    });
+
+  fastify.get("/api/delivery/couriers", manager, async () =>
+    cloudRequest("GET", "/api/delivery/pos/couriers"),
+  );
+
+  fastify.post("/api/delivery/couriers", manager, async (req, reply) => {
+    const { name, phone } = req.body || {};
+    const courier = await cloudRequest("POST", "/api/delivery/pos/couriers", { name, phone });
+    await logCourier(req, "courier_create", courier);
+    return reply.code(201).send(courier);
+  });
+
+  fastify.put("/api/delivery/couriers/:id", manager, async (req) => {
+    const { name, phone, is_active } = req.body || {};
+    const courier = await cloudRequest("PUT", courierPath(req.params.id), { name, phone, is_active });
+    await logCourier(req, "courier_edit", courier, { name, phone, is_active });
+    return courier;
+  });
+
+  // The app reads the server address and the code from one QR code.
+  fastify.post("/api/delivery/couriers/:id/login-code", manager, async (req) => {
+    const { code, expires_at } = await cloudRequest("POST", `${courierPath(req.params.id)}/login-code`);
+    const { url } = getCloudConfig();
+    await logCourier(req, "courier_login_code", { id: Number(req.params.id) });
+    return { code, expires_at, server: url, login_url: `${url}/courier-login?code=${code}` };
+  });
+
+  fastify.put("/api/delivery/orders/:id/courier", manager, async (req) => {
+    const order = await cloudRequest("PUT", `${orderPath(req.params.id)}/courier`, {
+      courier_id: req.body?.courier_id ?? null,
+    });
+    await logAudit({
+      action: "delivery_courier",
+      actor: req.user,
+      target: { type: "delivery_order", id: order.id },
+      details: { courier_id: order.courier_id, courier: order.courier_name },
+      ip: req.ip,
+    });
+    return order;
+  });
+
   // ── Products offered for delivery ──────────────────────────────
   // Local data, so this works without the cloud. Same order as in the mini
   // app, with the stock of the delivery warehouse.

@@ -11,6 +11,7 @@ import syncRoutes from './routes/sync.js'
 import healthRoutes from './routes/health.js'
 import reportsRoutes from './routes/reports.js'
 import deliveryRoutes from './routes/delivery.js'
+import courierRoutes from './routes/couriers.js'
 import imageRoutes from './routes/images.js'
 import { startDeliveryBot, stopDeliveryBot } from './services/deliveryBotService.js'
 
@@ -22,6 +23,7 @@ fastify.register(healthRoutes)
 fastify.register(syncRoutes)
 fastify.register(reportsRoutes)
 fastify.register(deliveryRoutes)
+fastify.register(courierRoutes)
 fastify.register(imageRoutes)
 
 // Customer mini app (delivery-miniapp, `pnpm build`). The Docker image keeps

@@ -13,6 +13,7 @@ const { runMigrations } = await import("../src/db/migrate.js");
 const { isOpen, syncWithPos } = await import("../src/services/deliveryService.js");
 const bot = await import("../src/services/deliveryBotService.js");
 const { default: deliveryRoutes } = await import("../src/routes/delivery.js");
+const { default: courierRoutes } = await import("../src/routes/couriers.js");
 const { default: Fastify } = await import("fastify");
 
 const TOKEN = "123456:" + "A".repeat(35);
@@ -36,6 +37,7 @@ before(async () => {
   };
   app = Fastify();
   await app.register(deliveryRoutes);
+  await app.register(courierRoutes);
 });
 
 after(async () => {
@@ -60,7 +62,7 @@ const catalog = (stock = {}) => ({
 
 beforeEach(async () => {
   sent = [];
-  await pool.query("TRUNCATE delivery_settings, delivery_customers, delivery_orders CASCADE");
+  await pool.query("TRUNCATE delivery_settings, delivery_customers, delivery_orders, delivery_couriers CASCADE");
   await syncWithPos({ catalog: catalog() });
   await setting("enabled", "true");
   await setting("bot_token", TOKEN);
@@ -340,4 +342,118 @@ test("opening hours", () => {
   assert.equal(isOpen(s("18:00", "02:00"), at(1)), true);
   assert.equal(isOpen(s("18:00", "02:00"), at(12)), false);
   assert.equal(isOpen({ ...s("00:00", "00:00"), enabled: false }, at(12)), false);
+});
+
+// ── Couriers ─────────────────────────────────────────────────────
+
+const asCourier = (token, method, url, payload) =>
+  app.inject({ method, url: `/api/delivery/courier${url}`, payload, headers: { authorization: `Bearer ${token}` } });
+
+async function newCourier(name = "Bek") {
+  const { id } = (await asPos("POST", "/couriers", { name, phone: "90 123-45-67" })).json();
+  const { code } = (await asPos("POST", `/couriers/${id}/login-code`)).json();
+  const res = (await asCourier("", "POST", "/login", { code })).json();
+  return { id, code, token: res.token, res };
+}
+async function packedOrder() {
+  const { id } = (await newOrder()).json();
+  await setStatus("admin", id, "packed", { delivery_fee: 15000 });
+  return id;
+}
+
+test("a courier signs in once per code, on one phone, until switched off", async () => {
+  const c = await newCourier();
+  assert.deepEqual(c.res.courier, { id: c.id, name: "Bek" });
+  assert.equal(c.res.store_name, "Shop");
+  assert.equal((await asCourier("", "POST", "/login", { code: c.code })).json().code, "invalid_code");
+  assert.equal((await asCourier("", "POST", "/login", {})).statusCode, 400);
+  assert.equal((await asCourier(c.token, "GET", "/me")).statusCode, 200);
+
+  const next = (await asPos("POST", `/couriers/${c.id}/login-code`)).json().code;
+  assert.equal((await asCourier(c.token, "GET", "/me")).statusCode, 200, "a code alone changes nothing");
+  const typed = `${next.slice(0, 5).toLowerCase()}-${next.slice(5)}`;
+  const { token } = (await asCourier("", "POST", "/login", { code: typed })).json();
+  assert.equal((await asCourier(c.token, "GET", "/me")).statusCode, 401, "the old phone is signed out");
+
+  const list = (await asPos("GET", "/couriers")).json();
+  assert.deepEqual([list[0].phone, list[0].signed_in, list[0].active_orders], ["+998901234567", true, 0]);
+  assert.ok(!JSON.stringify(list).includes("hash"));
+  const unused = (await asPos("POST", `/couriers/${c.id}/login-code`)).json().code;
+  await asPos("PUT", `/couriers/${c.id}`, { is_active: false });
+  assert.equal((await asCourier(token, "GET", "/me")).statusCode, 401);
+  await asPos("PUT", `/couriers/${c.id}`, { is_active: true });
+  assert.equal((await asCourier(token, "GET", "/me")).statusCode, 401, "switching on again needs a new code");
+  assert.equal((await asCourier("", "POST", "/login", { code: unused })).statusCode, 400);
+  await asPos("POST", `/couriers/${c.id}/login-code`);
+  await pool.query("UPDATE delivery_couriers SET login_code_expires = NOW() - interval '1 minute', login_code_hash = encode(sha256('OLD'),'hex')");
+  assert.equal((await asCourier("", "POST", "/login", { code: "OLD" })).statusCode, 400);
+});
+
+test("courier routes need the right key or token", async () => {
+  for (const url of ["/me", "/orders", "/today"]) assert.equal((await asCourier("x", "GET", url)).statusCode, 401);
+  assert.equal((await asPos("GET", "/couriers", undefined, "wrong")).statusCode, 401);
+  assert.equal((await asPos("PUT", "/orders/1/courier", {}, "wrong")).statusCode, 401);
+});
+
+test("only packed orders are offered, without the customer's contacts", async () => {
+  const { token } = await newCourier();
+  await newOrder();
+  const id = await packedOrder();
+  const { available, mine } = (await asCourier(token, "GET", "/orders")).json();
+  assert.deepEqual([available.map((o) => o.id), mine], [[id], []]);
+  assert.equal(available[0].item_count, 2);
+  assert.ok(!("phone" in available[0]) && !("customer_name" in available[0]));
+});
+
+test("one courier gets the order, delivers it and sees the day's money", async () => {
+  const [a, b] = [await newCourier("A"), await newCourier("B")];
+  const id = await packedOrder();
+  const res = await Promise.all([a, b].map((c) => asCourier(c.token, "POST", `/orders/${id}/take`)));
+  assert.deepEqual(res.map((r) => r.statusCode).sort(), [200, 409]);
+  const [me, other] = res[0].statusCode === 200 ? [a, b] : [b, a];
+  const go = (c, status, extra) => asCourier(c.token, "POST", `/orders/${id}/status`, { status, ...extra });
+
+  assert.equal((await asCourier(me.token, "POST", `/orders/${id}/take`)).statusCode, 200);
+  assert.equal((await asCourier(me.token, "GET", "/orders")).json().mine[0].phone, "+998901234567");
+  assert.equal((await go(other, "delivering")).statusCode, 404);
+  assert.equal((await go(me, "delivered", { payment_method: "cash" })).statusCode, 403, "no skipping steps");
+  assert.equal((await go(me, "cancelled")).statusCode, 403);
+  sent = [];
+  assert.equal((await go(me, "delivering")).statusCode, 200);
+  assert.equal((await go(me, "delivering")).statusCode, 200, "repeating is harmless");
+  await settle();
+  assert.equal(sent.filter((s) => s.method === "sendMessage").length, 1, "the customer hears once");
+  assert.match(sent.find((s) => s.method === "editMessageText").body.text, /Курьер: [AB]/);
+  assert.equal((await asCourier(me.token, "POST", `/orders/${id}/release`)).json().code, "cannot_release");
+  assert.equal((await go(me, "delivered")).json().code, "payment_required");
+  assert.equal((await go(me, "delivered", { payment_method: "cash" })).json().status, "delivered");
+
+  const day = (await asCourier(me.token, "GET", "/today")).json();
+  assert.deepEqual([day.count, day.total, day.fees, day.by_method], [1, 37500.5, 15000, { cash: 37500.5, uzcard: 0, humo: 0 }]);
+  assert.equal((await asCourier(other.token, "GET", "/today")).json().count, 0);
+  // The POS must not mistake a courier's id for one of its users.
+  const last = (await asPos("POST", "/sync", {})).json().events.at(-1);
+  assert.deepEqual([last.to_status, last.actor_type, last.actor_id, last.actor_role], ["delivered", "courier", null, "courier"]);
+});
+
+test("a taken order can be given back or handed over by a manager", async () => {
+  const [a, b] = [await newCourier("A"), await newCourier("B")];
+  const id = await packedOrder();
+  const assign = (courier_id) => asPos("PUT", `/orders/${id}/courier`, { courier_id });
+  await asCourier(a.token, "POST", `/orders/${id}/take`);
+  assert.equal((await asCourier(b.token, "POST", `/orders/${id}/release`)).statusCode, 404);
+  await asCourier(a.token, "POST", `/orders/${id}/release`);
+  assert.equal((await asCourier(b.token, "GET", "/orders")).json().available.length, 1);
+
+  assert.equal((await assign(a.id)).json().courier_name, "A");
+  assert.equal((await asPos("GET", `/orders?search=901234567`)).json().data[0].courier_name, "A");
+  await asCourier(a.token, "POST", `/orders/${id}/status`, { status: "delivering" });
+  assert.equal((await assign(null)).statusCode, 409);
+  assert.equal((await assign(9999)).statusCode, 400);
+  assert.equal((await assign(b.id)).statusCode, 200);
+  assert.equal((await asCourier(a.token, "POST", `/orders/${id}/status`, { status: "delivered", payment_method: "cash" })).statusCode, 404);
+  assert.equal((await asCourier(b.token, "GET", "/orders")).json().mine[0].status, "delivering");
+  await setStatus("admin", id, "cancelled");
+  assert.deepEqual((await asCourier(b.token, "GET", "/orders")).json(), { available: [], mine: [] });
+  assert.equal((await assign(a.id)).statusCode, 409);
 });

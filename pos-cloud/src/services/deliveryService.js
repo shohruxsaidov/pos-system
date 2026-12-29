@@ -30,7 +30,7 @@ const rowOf = async (db, sql, params) => (await db.query(sql, params)).rows[0]
 
 // Status changes and POS syncs both read and move available stock. Taking
 // turns keeps two orders from being confirmed against the same goods.
-const lockStock = (db) => db.query("SELECT pg_advisory_xact_lock(hashtext('delivery_stock'))")
+export const lockStock = (db) => db.query("SELECT pg_advisory_xact_lock(hashtext('delivery_stock'))")
 
 // ── Settings ─────────────────────────────────────────────────────
 
@@ -176,7 +176,7 @@ export async function getCatalog() {
 
 // ── Orders: reading ──────────────────────────────────────────────
 
-const notFound = () => new DeliveryError(404, 'not_found', 'Заказ не найден')
+export const notFound = () => new DeliveryError(404, 'not_found', 'Заказ не найден')
 
 /** Ids come from URLs; anything that isn't a Postgres integer finds nothing. */
 function orderId(id) {
@@ -186,7 +186,12 @@ function orderId(id) {
 }
 
 export async function getOrder(id, db = pool) {
-  const order = await rowOf(db, 'SELECT * FROM delivery_orders WHERE id=$1', [orderId(id)])
+  const order = await rowOf(
+    db,
+    `SELECT o.*, c.name AS courier_name
+     FROM delivery_orders o LEFT JOIN delivery_couriers c ON c.id = o.courier_id WHERE o.id=$1`,
+    [orderId(id)]
+  )
   if (!order) throw notFound()
   order.items = await rowsOf(
     db,
@@ -224,7 +229,8 @@ export async function listOrders({ status, search, page, limit } = {}) {
   const clause = where.join(' AND ')
   const data = await rowsOf(
     pool,
-    `SELECT o.*, (SELECT COUNT(*)::int FROM delivery_order_items i WHERE i.order_id = o.id) AS item_count
+    `SELECT o.*, (SELECT COUNT(*)::int FROM delivery_order_items i WHERE i.order_id = o.id) AS item_count,
+       (SELECT c.name FROM delivery_couriers c WHERE c.id = o.courier_id) AS courier_name
      FROM delivery_orders o WHERE ${clause}
      ORDER BY o.id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
     params
@@ -427,8 +433,11 @@ const addEvent = (db, order, from, to, actor, ts) =>
 
 // ── Orders: status flow ──────────────────────────────────────────
 
+const COURIER_STEPS = { packed: ['delivering'], delivering: ['delivered'] }
+
 /** Statuses this role may move the order to now; UIs build buttons from it. */
 export function allowedStatuses(order, role) {
+  if (role === 'courier') return COURIER_STEPS[order.status] ?? []
   const rank = RANK[order.status]
   if (rank === undefined || rank === RANK.delivered) return []
   const isManager = MANAGER_ROLES.includes(role)
@@ -471,7 +480,8 @@ function parseFee(value) {
 }
 
 /**
- * Move an order to `to`. actor: { type: 'staff', id, name, role } or
+ * Move an order to `to`. actor: { type: 'staff', id, name, role },
+ * { type: 'courier', id: <delivery_couriers.id>, name, role: 'courier' } or
  * { type: 'customer', id: <delivery_customers.id>, name }.
  * The POS moves stock and records the sale when it receives the event.
  */
@@ -488,6 +498,8 @@ export const changeStatus = (id, to, actor, { delivery_fee, payment_method, reas
       if (order.customer_id !== actor.id) throw notFound()
       if (to !== 'cancelled' || !customerCanCancel(order))
         throw new DeliveryError(409, 'cannot_cancel', 'Заказ уже нельзя отменить')
+    } else if (actor.type === 'courier' && order.courier_id !== actor.id) {
+      throw notFound() // handed to someone else meanwhile
     } else if (!allowedStatuses(order, actor.role).includes(to)) {
       // Tell "your role can't" apart from "nobody can from this status".
       if (allowedStatuses(order, 'admin').includes(to))
@@ -521,8 +533,8 @@ export const changeStatus = (id, to, actor, { delivery_fee, payment_method, reas
         order.payment_method, order.cancel_reason, ts, order.id
       ]
     )
-    // Customer ids are not POS user ids, so they stay out of actor_id.
-    const logged = actor.type === 'staff' ? actor : { type: 'customer', name: actor.name }
+    // Customer and courier ids are not POS user ids, so they stay out of actor_id.
+    const logged = actor.type === 'staff' ? actor : { ...actor, id: null }
     await addEvent(db, order.id, from, to, logged, ts)
     return getOrder(order.id, db)
   })

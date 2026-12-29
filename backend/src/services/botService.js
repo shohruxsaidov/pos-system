@@ -136,8 +136,8 @@ async function handleMessage(msg) {
       case "/cashiers": {
         const { rows } = await pool.query(
           `
-          SELECT u.name, COUNT(t.id) as count, COALESCE(SUM(t.total),0) as total
-          FROM transactions t JOIN users u ON u.id=t.cashier_id
+          SELECT COALESCE(u.name, 'Курьеры') as name, COUNT(t.id) as count, COALESCE(SUM(t.total),0) as total
+          FROM transactions t LEFT JOIN users u ON u.id=t.cashier_id
           WHERE DATE(t.created_at)=$1 AND t.status!='voided'
           GROUP BY u.id, u.name ORDER BY total DESC
         `,

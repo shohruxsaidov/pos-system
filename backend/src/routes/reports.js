@@ -68,15 +68,15 @@ async function getPeriodData(pool, warehouseId) {
     [openedAt, closedAt],
   );
 
-  // Cashier summary
+  // Cashier summary; sales delivered by couriers have no cashier
   const { rows: cashierSummary } = await pool.query(
     `
     SELECT
-      u.id, u.name,
+      u.id, COALESCE(u.name, 'Курьеры') as name,
       COUNT(t.id) as transaction_count,
       COALESCE(SUM(t.total), 0) as total_sales
     FROM transactions t
-    JOIN users u ON u.id = t.cashier_id
+    LEFT JOIN users u ON u.id = t.cashier_id
     WHERE t.created_at > $1 AND t.created_at <= $2 AND t.status != 'voided' ${whFilter}
     GROUP BY u.id, u.name
     ORDER BY total_sales DESC
@@ -358,7 +358,24 @@ export default async function reportRoutes(fastify) {
         [dayStart, dayEnd],
       );
 
-      return rows.map((r) => ({
+      // Orders delivered by couriers have no cashier.
+      const { rows: couriers } = await pool.query(
+        `
+      SELECT
+        NULL as id, 'Курьеры' as name, 'courier' as role,
+        COUNT(t.id) as transaction_count,
+        SUM(t.total) as total_sales,
+        AVG(t.total) as avg_transaction,
+        MIN(t.created_at) as first_sale,
+        MAX(t.created_at) as last_sale
+      FROM transactions t
+      WHERE t.cashier_id IS NULL AND t.created_at >= $1 AND t.created_at < $2 AND t.status != 'voided' ${whFilter}
+      HAVING COUNT(t.id) > 0
+    `,
+        [dayStart, dayEnd],
+      );
+
+      return [...rows, ...couriers].map((r) => ({
         ...r,
         transaction_count: parseInt(r.transaction_count),
         total_sales: parseFloat(r.total_sales),

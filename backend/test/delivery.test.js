@@ -16,6 +16,7 @@ const { syncDelivery, getDeliverySyncStatus } = await import("../src/services/de
 const { default: deliveryRoutes } = await import("../src/routes/delivery.js");
 const { default: settingsRoutes } = await import("../src/routes/settings.js");
 const { default: transactionRoutes } = await import("../src/routes/transactions.js");
+const { default: reportRoutes } = await import("../src/routes/reports.js");
 const { default: Fastify } = await import("fastify");
 const { default: jwt } = await import("@fastify/jwt");
 
@@ -59,6 +60,7 @@ before(async () => {
   await app.register(deliveryRoutes);
   await app.register(settingsRoutes);
   await app.register(transactionRoutes);
+  await app.register(reportRoutes);
   users = Object.fromEntries(
     db.prepare("SELECT id, name, role FROM users").all().map((u) => [u.role, u]),
   );
@@ -257,4 +259,35 @@ test("the delivery product list shows the delivery warehouse's stock, without th
   assert.deepEqual(list.map((p) => [p.id, p.stock_qty]), [[2, 0], [1, 4]]);
   assert.equal(cloud.calls.length, 0);
   assert.equal((await get("warehouse")).statusCode, 403);
+});
+
+test("couriers are managed in the cloud by managers only", async () => {
+  cloud.respond = (reply, body) => reply(200, { id: 4, name: "Bek", code: "ABCDE23456", courier_id: 4, courier_name: "Bek", ...body });
+  assert.equal((await asStaff("warehouse", "GET", "/api/delivery/couriers")).statusCode, 403);
+  assert.equal((await asStaff("manager", "POST", "/api/delivery/couriers", { name: "Bek" })).statusCode, 201);
+  const code = (await asStaff("manager", "POST", "/api/delivery/couriers/4/login-code")).json();
+  assert.equal(code.login_url, `${URL_}/courier-login?code=ABCDE23456`);
+  assert.equal((await asStaff("manager", "PUT", "/api/delivery/orders/7/courier", { courier_id: 4 })).statusCode, 200);
+  assert.deepEqual([cloud.calls.at(-1).path, cloud.calls.at(-1).body], ["/api/delivery/pos/orders/7/courier", { courier_id: 4 }]);
+  const log = db.prepare("SELECT details FROM audit_log WHERE action='courier_login_code'").get();
+  assert.ok(log && !JSON.stringify(log).includes("ABCDE"), "the code is not logged");
+});
+
+test("a sale delivered by a courier has no cashier", async () => {
+  const o = order({ payment_method: "cash" });
+  const by = { actor_type: "courier", actor_id: null, actor_name: "Bek", actor_role: "courier", created_at: new Date().toISOString() };
+  cloud.events = [event(o, "created", "packed"), { ...event(o, "delivering", "delivered"), ...by }];
+  await syncDelivery();
+  const txn = db.prepare("SELECT id, cashier_id, total FROM transactions").get();
+  assert.deepEqual([txn.cashier_id, txn.total], [null, 37500.5]);
+  for (const url of ["/api/reports/cashiers", "/api/reports/x-report"]) {
+    const body = (await asStaff("admin", "GET", url)).json();
+    const row = (body.cashier_summary ?? body).find((c) => c.name === "Курьеры");
+    assert.deepEqual([Number(row?.transaction_count), row?.total_sales], [1, 37500.5], url);
+  }
+  const list = (await asStaff("admin", "GET", "/api/transactions")).json();
+  assert.equal((list.data ?? list).length, 1);
+  assert.equal((await asStaff("admin", "GET", `/api/transactions/${txn.id}`)).statusCode, 200);
+  const log = db.prepare("SELECT actor_name, actor_role FROM audit_log WHERE action='delivery_status' ORDER BY id DESC").get();
+  assert.deepEqual([log.actor_name, log.actor_role], ["Bek", "courier"]);
 });

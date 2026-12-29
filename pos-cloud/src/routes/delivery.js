@@ -23,20 +23,12 @@ import {
   startDeliveryBot
 } from '../services/deliveryBotService.js'
 import { requireApiKey } from '../utils/apiKey.js'
+import { deliveryErrorHandler } from '../utils/deliveryErrors.js'
 import { verifyInitData } from '../utils/telegramInitData.js'
 
 export default async function deliveryRoutes(fastify) {
   // Encapsulated: applies only to the routes of this plugin.
-  fastify.setErrorHandler((err, req, reply) => {
-    if (err instanceof DeliveryError)
-      return reply
-        .code(err.statusCode)
-        .send({ error: err.message, code: err.code, details: err.details })
-    if (err.statusCode && err.statusCode < 500)
-      return reply.code(err.statusCode).send({ error: err.message, code: 'invalid_request' })
-    req.log.error(err)
-    return reply.code(500).send({ error: 'Ошибка сервера', code: 'server_error' })
-  })
+  fastify.setErrorHandler(deliveryErrorHandler)
 
   // ── Customer mini app ──────────────────────────────────────────
 

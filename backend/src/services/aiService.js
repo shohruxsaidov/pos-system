@@ -323,8 +323,8 @@ const EXECUTORS = {
   async get_cashiers({ period, date }) {
     const { from, to } = resolveRange(period, date);
     const { rows } = await pool.query(
-      `SELECT u.name, COUNT(t.id) AS count, COALESCE(SUM(t.total),0) AS total
-       FROM transactions t JOIN users u ON u.id = t.cashier_id
+      `SELECT COALESCE(u.name, 'Курьеры') AS name, COUNT(t.id) AS count, COALESCE(SUM(t.total),0) AS total
+       FROM transactions t LEFT JOIN users u ON u.id = t.cashier_id
        WHERE DATE(t.created_at) BETWEEN $1 AND $2 AND t.status != 'voided'
        GROUP BY u.id, u.name ORDER BY total DESC`,
       [from, to],

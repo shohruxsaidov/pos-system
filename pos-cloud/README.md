@@ -213,11 +213,16 @@ Customers order in the mini app served at `/delivery/`. Telegram requires a publ
 To connect a shop: pos-desktop → Настройки → Доставка → enter this server's address and `API_KEY`, then the bot token.
 
 - `/api/delivery/app/*` — mini app, `Authorization: tma <initData>`
+- `/api/delivery/courier/*` — courier app, `Authorization: Bearer <token>`
+  - `POST login` — `{ code }` → `{ token, courier, store_name }`; `POST logout`, `GET me`
+  - `GET orders` — `{ available, mine }`; `GET today` — deliveries and money by payment method
+  - `POST orders/:id/take`, `POST orders/:id/release`, `POST orders/:id/status`
 - `/delivery/images/:name` — product photos, public
 - `/api/delivery/pos/*` — the shop's POS backend, `X-Api-Key`
   - `POST sync` — `{ ack: [event uid], catalog? }` → `{ events, catalog_hash }`
   - `POST images` — raw JPG, PNG or WebP up to 5 MB → `{ url }`
   - `GET orders`, `GET orders/:id`, `POST orders/:id/status`, `GET|PUT settings`
+  - `GET|POST couriers`, `PUT couriers/:id`, `POST couriers/:id/login-code`, `PUT orders/:id/courier`
 
 The POS owns products, stock, sales and staff. It sends a copy of the delivery catalog and applies order events to its own stock. Events are repeated until acknowledged.
 

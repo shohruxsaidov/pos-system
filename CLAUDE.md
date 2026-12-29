@@ -70,6 +70,8 @@ pos/
 │       └── widgets/            # bottom_numpad.dart, stock_adjust_sheet.dart,
 │                               # cart_sheet.dart, payment_sheet.dart, product_card.dart
 │
+├── pos-courier-flutter/        # Flutter app for delivery couriers (§22)
+│
 └── backend/                    # Fastify — API + serves mobile SPA
     └── src/
         ├── server.js
@@ -591,10 +593,13 @@ Telegram customers/staff ──┘                        (stock, sales)
 **Status flow:** `created → confirmed → packed → delivering → delivered`, or `cancelled`. Forward only, steps may be skipped, last two are final.
 - Leaving `created` requires `delivery_fee` and rechecks stock in the cloud; the backend then deducts it. Cancelling afterwards returns it. The cloud counts events the shop hasn't applied yet as reserved stock.
 - `delivered` requires `payment_method` (`cash|uzcard|humo`); the backend creates the POS transaction **without** touching stock. `transactions.delivery_fee` is part of `total`.
+- Couriers take `packed` orders themselves in their app (first one wins), then move their own orders to `delivering` and `delivered`. Managers can assign or change the courier.
 - admin/manager: everything. warehouse: only after confirmation, no cancelling. Customer: may cancel until packed.
 - If the shop is offline, ordering and the staff chat keep working; stock and sales catch up later. Without the cloud, delivery is unavailable and the rest of the POS works.
 
-**Backend API:** `GET /api/delivery/products` (desktop page `DeliveryProductsView`), `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings` (bot, hours; stored in the cloud), `GET|PUT /api/delivery/cloud` (connection).
+**Backend API:** `GET /api/delivery/products` (desktop page `DeliveryProductsView`), `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings` (bot, hours; stored in the cloud), `/api/delivery/couriers` and `PUT /api/delivery/orders/:id/courier` (managers), `GET|PUT /api/delivery/cloud` (connection).
+
+**Courier app:** `pos-courier-flutter/` (Android/iOS, Russian) talks to pos-cloud directly over https, because couriers are outside the shop's network. Cloud: `services/courierService.js`, `routes/couriers.js`, migration `003_couriers.sql`. Couriers are not POS users: a manager adds them in pos-desktop → Доставка → Курьеры (`CouriersDialog`) and shows a one-time QR code (server address + code, 24 h), which the app exchanges for a long-lived token; one phone per courier, and switching a courier off signs the phone out. Their events have `actor_type = 'courier'` and no `actor_id`, so their sales have `cashier_id = NULL` and appear as "Курьеры" in per-cashier reports. The app polls every 10 s while open; there are no push notifications.
 
 **Product photos:** desktop and Flutter upload to `POST /api/products/image` → `cloudClient` → pos-cloud `routes/images.js` → RustFS (`pos-cloud/rustfs/`, private). `products.image_url` holds a path, `/delivery/images/<sha256>.<ext>`, served by the cloud (mini app) and proxied by the backend (staff apps).
 

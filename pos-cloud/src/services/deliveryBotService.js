@@ -162,6 +162,7 @@ export function staffMessage(order) {
     `Товары: ${formatPrice(order.subtotal)}`,
     `Доставка: ${order.delivery_fee === null ? "не указана" : formatPrice(order.delivery_fee)}`,
     `<b>Итого: ${formatPrice(order.total)}</b>`,
+    order.courier_name && `Курьер: ${esc(order.courier_name)}`,
     order.payment_method && `Оплата: ${METHOD[order.payment_method]}`,
     order.cancel_reason && `Причина отмены: ${esc(order.cancel_reason)}`,
     order.events.length > 1 &&
@@ -217,7 +218,7 @@ async function postToStaffChat(order) {
   if (fresh.status !== order.status) await refreshStaffMessage(fresh);
 }
 
-async function refreshStaffMessage(order, step) {
+export async function refreshStaffMessage(order, step) {
   if (!order.staff_message_id) return;
   await tryCall("editMessageText", {
     chat_id: order.staff_chat_id,
