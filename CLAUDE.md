@@ -596,6 +596,8 @@ Telegram customers/staff ──┘                        (stock, sales)
 
 **Backend API:** `GET /api/delivery/orders[/:id]`, `POST /api/delivery/orders/:id/status`, `GET|PUT /api/delivery/settings` (bot, hours; stored in the cloud), `GET|PUT /api/delivery/cloud` (connection).
 
+**Product photos:** desktop and Flutter upload to `POST /api/products/image` → `cloudClient` → pos-cloud `routes/images.js` → RustFS (`pos-cloud/rustfs/`, private). `products.image_url` holds a path, `/delivery/images/<sha256>.<ext>`, served by the cloud (mini app) and proxied by the backend (staff apps).
+
 **Settings:** `cloud_url`, `cloud_api_key` (fallback: `CLOUD_API_URL`, `CLOUD_API_KEY` in `.env`; also used for transaction sync) and `delivery_warehouse_id` are local and hidden from `/api/settings`. The API key and bot token are write-only. The bot must not share the owner bot's token. Staff chat users are matched by `users.telegram_id` (`/id` in the chat shows ids).
 
 **Deploy:** build the cloud image from the repo root (`docker build -f pos-cloud/Dockerfile .`); it includes the mini app and needs public HTTPS. Then connect it in pos-desktop → Настройки → Доставка.

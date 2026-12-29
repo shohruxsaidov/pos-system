@@ -37,15 +37,16 @@ export async function cloudRequest(method, path, body, { config = getCloudConfig
   if (!config.url)
     throw new CloudError(503, "cloud_not_configured", "Облако не подключено. Укажите pos-cloud в настройках доставки");
 
+  const raw = Buffer.isBuffer(body); // a file rather than JSON
   let res, data;
   try {
     res = await fetch(`${config.url}${path}`, {
       method,
       headers: {
         "X-Api-Key": config.key,
-        ...(body && { "Content-Type": "application/json" }),
+        ...(body && { "Content-Type": raw ? "application/octet-stream" : "application/json" }),
       },
-      body: body && JSON.stringify(body),
+      body: raw ? body : body && JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
       redirect: "error", // the key must not follow a redirect elsewhere
     });

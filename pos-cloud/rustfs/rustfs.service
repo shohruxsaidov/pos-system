@@ -1,0 +1,26 @@
+[Unit]
+Description=RustFS, storage for pos-cloud product photos
+After=network.target
+
+[Service]
+User=rustfs
+Group=rustfs
+EnvironmentFile=/etc/rustfs.env
+ExecStart=/usr/local/bin/rustfs /var/lib/rustfs
+StateDirectory=rustfs
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/rustfs
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+# The server is small: photos must never push out pos-cloud or PostgreSQL.
+MemoryHigh=250M
+MemoryMax=350M
+OOMScoreAdjust=500
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

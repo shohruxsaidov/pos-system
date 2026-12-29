@@ -5,8 +5,9 @@ export function useApi() {
   const session = useSessionStore()
 
   async function request(method, path, body = null, opts = {}) {
+    const isForm = body instanceof FormData // the browser sets its Content-Type
     const headers = {
-      'Content-Type': 'application/json',
+      ...(!isForm && { 'Content-Type': 'application/json' }),
       ...opts.headers
     }
 
@@ -20,7 +21,7 @@ export function useApi() {
     }
 
     if (body !== null) {
-      config.body = JSON.stringify(body)
+      config.body = isForm ? body : JSON.stringify(body)
     }
 
     const res = await fetch(`${getApiBaseUrl()}${path}`, config)

@@ -23,6 +23,7 @@ import { runBackupSafe } from "./services/backupService.js";
 // Route imports
 import authRoutes from "./routes/auth.js";
 import productRoutes from "./routes/products.js";
+import productImageRoutes from "./routes/productImages.js";
 import transactionRoutes from "./routes/transactions.js";
 import refundRoutes from "./routes/refunds.js";
 import reportRoutes from "./routes/reports.js";
@@ -109,6 +110,7 @@ await fastify.register(multipart, {
 // Register all routes
 await fastify.register(authRoutes);
 await fastify.register(productRoutes);
+await fastify.register(productImageRoutes);
 await fastify.register(transactionRoutes);
 await fastify.register(refundRoutes);
 await fastify.register(reportRoutes);

@@ -16,6 +16,11 @@ PORT=3001
 API_KEY=strong-random-secret          # the POS connects with it (transactions, delivery)
 JWT_SECRET=strong-random-secret       # used to sign report tokens
 REPORTS_PASSWORD=strong-password      # exchanged for a JWT on /api/reports/login
+
+# Product photos (optional, see "Product photos")
+S3_ENDPOINT=http://127.0.0.1:9000
+S3_ACCESS_KEY=RUSTFS_ACCESS_KEY
+S3_SECRET_KEY=RUSTFS_SECRET_KEY
 ```
 
 ---
@@ -51,6 +56,20 @@ docker logs -f pos-cloud
 ```bash
 docker stop pos-cloud && docker rm pos-cloud
 ```
+
+---
+
+## Product photos (RustFS)
+
+Photos are kept in [RustFS](https://rustfs.com), an S3-compatible storage that runs as a systemd service next to pos-cloud. It listens on localhost only. Copy `rustfs/` to the server (x86_64) and run as root:
+
+```bash
+bash rustfs/install.sh
+```
+
+It can be run again safely. Keys are in `/etc/rustfs.env`; put them in pos-cloud's `.env` as `S3_ACCESS_KEY` and `S3_SECRET_KEY`, then restart pos-cloud. The bucket is created on the first upload. Photos are in `/var/lib/rustfs`; include it in backups. Logs: `journalctl -u rustfs`.
+
+If pos-cloud runs in Docker, `127.0.0.1` is the container itself: use `--network host`.
 
 ---
 
@@ -194,8 +213,10 @@ Customers order in the mini app served at `/delivery/`. Telegram requires a publ
 To connect a shop: pos-desktop → Настройки → Доставка → enter this server's address and `API_KEY`, then the bot token.
 
 - `/api/delivery/app/*` — mini app, `Authorization: tma <initData>`
+- `/delivery/images/:name` — product photos, public
 - `/api/delivery/pos/*` — the shop's POS backend, `X-Api-Key`
   - `POST sync` — `{ ack: [event uid], catalog? }` → `{ events, catalog_hash }`
+  - `POST images` — raw JPG, PNG or WebP up to 5 MB → `{ url }`
   - `GET orders`, `GET orders/:id`, `POST orders/:id/status`, `GET|PUT settings`
 
 The POS owns products, stock, sales and staff. It sends a copy of the delivery catalog and applies order events to its own stock. Events are repeated until acknowledged.

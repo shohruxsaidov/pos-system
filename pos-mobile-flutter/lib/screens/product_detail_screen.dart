@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../services/api_service.dart';
 import '../utils/format.dart';
+import '../widgets/product_photo_card.dart';
 
 class ProductDetailScreen extends StatefulWidget {
   final int productId;
@@ -202,6 +203,15 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       : ListView(
                           padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
                           children: [
+                            if (_product != null) ...[
+                              ProductPhotoCard(
+                                productId: widget.productId,
+                                imageUrl: _product!['image_url'] as String?,
+                                onChanged: (url) =>
+                                    setState(() => _product!['image_url'] = url),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
                             _buildSummaryCards(),
                             const SizedBox(height: 14),
                             _buildChart(),

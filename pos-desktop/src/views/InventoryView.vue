@@ -80,6 +80,9 @@
           class="product-card"
         >
           <div class="card-main">
+            <img v-if="product.image_url" class="product-photo" :src="productImageSrc(product.image_url)" alt=""
+              loading="lazy" @error="$event.target.style.visibility = 'hidden'"
+              @load="$event.target.style.visibility = ''" />
             <div class="product-info">
               <div class="product-name" v-html="highlight(product.name)" />
               <div class="product-barcode font-mono" v-html="highlight(product.barcode || '—')" />
@@ -153,6 +156,10 @@
         <div class="field-group">
           <label class="field-label">Название товара *</label>
           <InputText v-model="form.name" class="w-full" placeholder="Название товара" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">Фото</label>
+          <ProductPhotoField :key="formKey" v-model="form.image_url" v-model:uploading="photoUploading" />
         </div>
         <div class="field-group">
           <label class="field-label">Штрихкоды</label>
@@ -229,7 +236,7 @@
       <template #footer>
         <div class="drawer-footer">
           <Button label="Отмена" class="p-button-secondary" @click="showDrawer = false" />
-          <Button :label="editingProduct ? 'Сохранить изменения' : 'Создать товар'" :loading="saving"
+          <Button :label="editingProduct ? 'Сохранить изменения' : 'Создать товар'" :loading="saving" :disabled="photoUploading"
             @click="saveProduct" style="flex:1" />
         </div>
       </template>
@@ -294,6 +301,8 @@ import { useToast } from 'primevue/usetoast'
 import { useSessionStore } from '../stores/session.js'
 import { useVirtualKeyboard } from '../composables/useVirtualKeyboard.js'
 import PrintLabelDialog from '../components/PrintLabelDialog.vue'
+import ProductPhotoField from '../components/ProductPhotoField.vue'
+import { productImageSrc } from '../utils/productImage.js'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
@@ -347,6 +356,8 @@ const defaultForm = () => ({
 })
 
 const form = ref(defaultForm())
+const formKey = ref(0) // an upload still running for the previous product must not land in this one
+const photoUploading = ref(false)
 const adjustQty = ref('')
 const adjustReason = ref('')
 
@@ -479,7 +490,13 @@ function debouncedSearch() {
 function openCreate() {
   editingProduct.value = null
   form.value = defaultForm()
+  resetPhotoField()
   showDrawer.value = true
+}
+
+function resetPhotoField() {
+  formKey.value++
+  photoUploading.value = false
 }
 
 function openEdit(product) {
@@ -489,6 +506,7 @@ function openEdit(product) {
     delivery_enabled: !!product.delivery_enabled,
     barcodes: Array.isArray(product.barcodes) ? product.barcodes.map(b => ({ ...b })) : []
   }
+  resetPhotoField()
   showDrawer.value = true
 }
 
@@ -834,6 +852,8 @@ function stockBadgeClass(qty, threshold = 5) {
 .product-card:hover {
   border-color: rgba(123, 104, 238, 0.35);
 }
+
+.product-photo { flex: none; width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: var(--bg-input); }
 
 .card-main {
   display: flex;

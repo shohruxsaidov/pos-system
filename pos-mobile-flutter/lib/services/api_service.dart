@@ -109,6 +109,18 @@ class ApiService {
     return _parse(res);
   }
 
+  /// Uploads one JPEG as multipart form data.
+  Future<ApiResponse> uploadFile(String path, List<int> bytes) async {
+    final req = http.MultipartRequest('POST', Uri.parse(ApiConfig.endpoint(path)))
+      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'photo.jpg'));
+    if (_token != null) req.headers['Authorization'] = 'Bearer $_token';
+    final res = await _client
+        .send(req)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 40));
+    return _parse(res);
+  }
+
   Future<bool> checkHealth() async {
     try {
       final uri = Uri.parse(ApiConfig.endpoint('/health'));
