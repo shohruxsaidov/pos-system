@@ -1,5 +1,6 @@
 <template>
   <section class="step">
+    <span class="medallion"><AppIcon name="phone" /></span>
     <h1>{{ t.phoneTitle }}</h1>
     <p class="hint">{{ t.phoneText }}</p>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
@@ -9,6 +10,7 @@
 
 <script setup>
 import { ref } from 'vue'
+import AppIcon from './AppIcon.vue'
 import { errorText, t } from '../i18n.js'
 import { customer, loadProfile } from '../store.js'
 import { requestContact } from '../telegram.js'

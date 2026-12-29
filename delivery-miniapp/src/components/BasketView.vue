@@ -1,24 +1,32 @@
 <template>
   <section v-if="!lines.length" class="empty">
-    <p>{{ t.emptyBasket }}</p>
+    <span class="medallion"><AppIcon name="basket" /></span>
+    <h1>{{ t.emptyBasket }}</h1>
+    <p>{{ t.emptyBasketHint }}</p>
     <button class="btn" @click="$emit('shop')">{{ t.toShop }}</button>
   </section>
   <section v-else class="stack">
+    <h1>{{ t.basket }}</h1>
     <ul class="card">
       <li v-for="l in lines" :key="l.product.id" class="row">
+        <ProductImage :product="l.product" />
         <div class="grow">
-          <div>{{ l.product.name }}</div>
-          <div class="hint">{{ formatPrice(l.product.price) }} × {{ l.qty }} = {{ formatPrice(lineTotal(l)) }}</div>
+          <div class="line-name">{{ l.product.name }}</div>
+          <div class="hint">{{ formatPrice(l.product.price) }} / {{ l.product.unit }}</div>
+          <div class="line-foot">
+            <PriceText :value="lineTotal(l)" />
+            <QtyControl :product="l.product" />
+          </div>
         </div>
-        <QtyControl :product="l.product" />
       </li>
     </ul>
 
     <div class="card">
       <div class="row">
+        <span class="tile"><AppIcon name="pin" /></span>
         <div class="grow">
           <div class="hint">{{ t.addressTitle }}</div>
-          <div><span v-if="address.lat !== null">📍 </span>{{ address.text }}</div>
+          <div>{{ address.text }}</div>
         </div>
         <button class="link" @click="$emit('address')">{{ t.change }}</button>
       </div>
@@ -29,15 +37,14 @@
     </div>
 
     <div class="card">
-      <div class="row"><span>{{ t.goods }}</span><span>{{ formatPrice(subtotal) }}</span></div>
+      <div class="row"><span>{{ t.goods }}</span><PriceText :value="subtotal" /></div>
       <div class="row"><span>{{ t.delivery }}</span><span class="hint">{{ t.feeLater }}</span></div>
     </div>
-    <p class="hint">{{ t.feeNote }}</p>
-    <p class="hint">{{ t.payNote }}</p>
+    <p class="hint">{{ t.feeNote }} {{ t.payNote }}</p>
 
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-    <button class="btn" :disabled="busy || !shop.is_open" @click="submit">
-      {{ t.placeOrder }} · {{ formatPrice(subtotal) }}
+    <button class="btn checkout" :disabled="busy || !shop.is_open" @click="submit">
+      <span>{{ t.placeOrder }}</span><PriceText :value="subtotal" />
     </button>
   </section>
 </template>
@@ -48,6 +55,9 @@ let attempt = null // outside setup, so it survives switching tabs
 
 <script setup>
 import { ref } from 'vue'
+import AppIcon from './AppIcon.vue'
+import PriceText from './PriceText.vue'
+import ProductImage from './ProductImage.vue'
 import QtyControl from './QtyControl.vue'
 import { api } from '../api.js'
 import { errorText, formatPrice, t } from '../i18n.js'

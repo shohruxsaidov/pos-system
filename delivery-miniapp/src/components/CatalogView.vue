@@ -1,7 +1,10 @@
 <template>
   <section>
     <div class="catalog-head">
-      <input v-model="search" type="search" :placeholder="t.search" :aria-label="t.search" />
+      <label class="search">
+        <AppIcon name="search" />
+        <input v-model="search" type="search" enterkeyhint="search" :placeholder="t.search" :aria-label="t.search" />
+      </label>
       <div v-if="categories.length > 1" class="chips">
         <button class="chip" :class="{ active: category === null }" @click="category = null">{{ t.all }}</button>
         <button v-for="c in categories" :key="c.id" class="chip" :class="{ active: category === c.id }"
@@ -11,11 +14,13 @@
     <p v-if="!found.length" class="empty">{{ t.noProducts }}</p>
     <ul class="products">
       <li v-for="p in found.slice(0, shown)" :key="p.id" class="product" :class="{ off: !p.available }">
-        <img v-if="p.image_url" :src="p.image_url" alt="" loading="lazy" />
+        <div class="product-media">
+          <ProductImage :product="p" />
+          <QtyControl :product="p" />
+        </div>
+        <div><PriceText :value="p.price" /> <span class="hint">/ {{ p.unit }}</span></div>
         <div class="product-name">{{ p.name }}</div>
-        <div class="price">{{ formatPrice(p.price) }} <span class="hint">/ {{ p.unit }}</span></div>
-        <div v-if="p.available && p.available <= 5" class="hint">{{ t.left(p.available) }}</div>
-        <QtyControl :product="p" />
+        <div v-if="p.available && p.available <= 5" class="low">{{ t.left(p.available) }}</div>
       </li>
     </ul>
     <div ref="sentinel" />
@@ -24,8 +29,11 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
+import PriceText from './PriceText.vue'
+import ProductImage from './ProductImage.vue'
 import QtyControl from './QtyControl.vue'
-import { formatPrice, t } from '../i18n.js'
+import { t } from '../i18n.js'
 import { categories, products } from '../store.js'
 
 const PAGE = 40

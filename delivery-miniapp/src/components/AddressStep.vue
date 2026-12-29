@@ -1,8 +1,9 @@
 <template>
   <form class="step" @submit.prevent="save">
+    <span class="medallion"><AppIcon name="pin" /></span>
     <h1>{{ t.addressTitle }}</h1>
-    <button type="button" class="btn secondary" :disabled="busy" @click="locate">
-      📍 {{ location ? t.locationSaved : t.shareLocation }}
+    <button type="button" class="btn secondary" :class="{ saved: location }" :disabled="busy" @click="locate">
+      <AppIcon :name="location ? 'check' : 'pin'" /> {{ location ? t.locationSaved : t.shareLocation }}
     </button>
     <p v-if="failed" class="notice error" role="alert">{{ t.locationFailed }}</p>
     <label>
@@ -15,6 +16,7 @@
 
 <script setup>
 import { ref } from 'vue'
+import AppIcon from './AppIcon.vue'
 import { t } from '../i18n.js'
 import { address } from '../store.js'
 import { requestLocation } from '../telegram.js'

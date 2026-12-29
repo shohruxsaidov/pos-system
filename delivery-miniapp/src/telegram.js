@@ -45,3 +45,17 @@ export function confirmDialog(message) {
     else resolve(window.confirm(message))
   })
 }
+
+/** Follows Telegram's light/dark mode and paints its frame in our colours. */
+export function followTheme() {
+  const apply = () => {
+    const root = document.documentElement
+    root.dataset.theme = tg?.colorScheme === 'dark' ? 'dark' : 'light'
+    const color = (name) => getComputedStyle(root).getPropertyValue(name).trim()
+    if (tg?.isVersionAtLeast('6.1')) tg.setBackgroundColor(color('--bg'))
+    if (tg?.isVersionAtLeast('6.9')) tg.setHeaderColor(color('--hero'))
+    if (tg?.isVersionAtLeast('7.10')) tg.setBottomBarColor(color('--bg'))
+  }
+  apply()
+  tg?.onEvent('themeChanged', apply)
+}

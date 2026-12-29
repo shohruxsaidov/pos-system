@@ -1,8 +1,13 @@
 <template>
   <section class="stack">
+    <h1 v-if="!orders || orders.length">{{ t.orders }}</h1>
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-    <p v-if="orders && !orders.length" class="empty">{{ t.noOrders }}</p>
-    <article v-for="o in orders || []" :key="o.id" class="card">
+    <div v-if="!orders && !error" class="empty"><span class="spinner" /></div>
+    <div v-if="orders && !orders.length" class="empty">
+      <span class="medallion"><AppIcon name="orders" /></span>
+      <h1>{{ t.noOrders }}</h1>
+    </div>
+    <article v-for="o in orders || []" :key="o.id" class="card order">
       <div class="row">
         <div class="grow">
           <strong>{{ o.ref_no }}</strong>
@@ -11,12 +16,13 @@
         <span class="badge" :class="o.status">{{ t.status[o.status] }}</span>
       </div>
       <div v-if="o.status !== 'cancelled'" class="progress" aria-hidden="true">
-        <span v-for="(s, i) in STEPS" :key="s" :class="{ done: i <= STEPS.indexOf(o.status) }" />
+        <span v-for="(s, i) in STEPS" :key="s"
+          :class="{ done: i <= STEPS.indexOf(o.status), now: s === o.status }"><AppIcon :name="STEP_ICONS[i]" /></span>
       </div>
       <details>
         <summary class="row">
           <span>{{ t.total }}</span>
-          <strong>{{ formatPrice(o.total) }} ▾</strong>
+          <span class="sum"><PriceText :value="o.total" /><AppIcon name="chevron" /></span>
         </summary>
         <div v-for="i in o.items" :key="i.product_id" class="row">
           <span class="grow">{{ i.name }} <span class="hint">× {{ i.qty }}</span></span>
@@ -35,11 +41,14 @@
 
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
+import AppIcon from './AppIcon.vue'
+import PriceText from './PriceText.vue'
 import { api } from '../api.js'
 import { errorText, formatPrice, lang, t } from '../i18n.js'
 import { confirmDialog } from '../telegram.js'
 
 const STEPS = ['created', 'confirmed', 'packed', 'delivering', 'delivered']
+const STEP_ICONS = ['orders', 'check', 'bag', 'truck', 'home']
 const orders = ref(null)
 const error = ref('')
 const busy = ref(false)
