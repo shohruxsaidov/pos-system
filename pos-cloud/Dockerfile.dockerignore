@@ -3,6 +3,8 @@
 !pos-cloud/pnpm-lock.yaml
 !pos-cloud/src
 !delivery-miniapp
+!pos-mobile-flutter/releases/*.apk
+!pos-courier-flutter/releases/*.apk
 delivery-miniapp/node_modules
 delivery-miniapp/dist
 **/.env

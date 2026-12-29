@@ -273,6 +273,14 @@ test("couriers are managed in the cloud by managers only", async () => {
   assert.ok(log && !JSON.stringify(log).includes("ABCDE"), "the code is not logged");
 });
 
+test("managers get app download links that point at the cloud", async () => {
+  cloud.respond = (reply) => reply(200, [{ id: "courier", version: "0.0.1", size: 5, url: "/apps/courier.apk" }]);
+  assert.equal((await asStaff("cashier", "GET", "/api/delivery/apps")).statusCode, 403);
+  assert.deepEqual((await asStaff("manager", "GET", "/api/delivery/apps")).json(), [
+    { id: "courier", version: "0.0.1", size: 5, url: `${URL_}/apps/courier.apk` },
+  ]);
+});
+
 test("a sale delivered by a courier has no cashier", async () => {
   const o = order({ payment_method: "cash" });
   const by = { actor_type: "courier", actor_id: null, actor_name: "Bek", actor_role: "courier", created_at: new Date().toISOString() };

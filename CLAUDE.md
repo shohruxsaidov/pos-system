@@ -603,6 +603,8 @@ Telegram customers/staff ──┘                        (stock, sales)
 
 **Product photos:** desktop and Flutter upload to `POST /api/products/image` → `cloudClient` → pos-cloud `routes/images.js` → RustFS (`pos-cloud/rustfs/`, private). `products.image_url` holds a path, `/delivery/images/<sha256>.<ext>`, served by the cloud (mini app) and proxied by the backend (staff apps).
 
+**Android apps:** APKs are committed in `pos-mobile-flutter/releases` and `pos-courier-flutter/releases`. pos-cloud `routes/apps.js` serves the newest of each at the public, fixed address `/apps/<admin-pos|courier>.apk`; pos-desktop → Настройки → Приложения shows QR codes (`GET /api/delivery/apps`, managers). A new release reaches phones after the cloud image is rebuilt.
+
 **Settings:** `cloud_url`, `cloud_api_key` (fallback: `CLOUD_API_URL`, `CLOUD_API_KEY` in `.env`; also used for transaction sync) and `delivery_warehouse_id` are local and hidden from `/api/settings`. The API key and bot token are write-only. The bot must not share the owner bot's token. Staff chat users are matched by `users.telegram_id` (`/id` in the chat shows ids).
 
-**Deploy:** build the cloud image from the repo root (`docker build -f pos-cloud/Dockerfile .`); it includes the mini app and needs public HTTPS. Then connect it in pos-desktop → Настройки → Доставка.
+**Deploy:** build the cloud image from the repo root (`docker build -f pos-cloud/Dockerfile .`); it includes the mini app and the newest APKs, and needs public HTTPS. Then connect it in pos-desktop → Настройки → Доставка.

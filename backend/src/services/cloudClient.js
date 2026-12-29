@@ -65,7 +65,7 @@ export async function cloudRequest(method, path, body, { config = getCloudConfig
       502,
       "cloud_error",
       res.status === 404
-        ? "Облако не поддерживает доставку. Обновите pos-cloud"
+        ? "Облако не поддерживает эту функцию. Обновите pos-cloud"
         : `Облако ответило ошибкой ${res.status}`,
     );
   throw new CloudError(res.status, data.code, data.error, data.details);

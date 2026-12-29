@@ -122,6 +122,14 @@ export default async function deliveryRoutes(fastify) {
     return order;
   });
 
+  // ── Android apps, downloaded by phones straight from the cloud ─
+
+  fastify.get("/api/delivery/apps", manager, async () => {
+    const { url } = getCloudConfig();
+    const apps = await cloudRequest("GET", "/api/delivery/pos/apps");
+    return apps.map((app) => ({ ...app, url: `${url}${app.url}` }));
+  });
+
   // ── Products offered for delivery ──────────────────────────────
   // Local data, so this works without the cloud. Same order as in the mini
   // app, with the stock of the delivery warehouse.

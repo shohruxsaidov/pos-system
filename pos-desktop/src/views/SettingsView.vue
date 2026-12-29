@@ -10,6 +10,7 @@
         <Tab value="users">Пользователи</Tab>
         <Tab value="telegram">Telegram</Tab>
         <Tab value="delivery">Доставка</Tab>
+        <Tab value="apps">Приложения</Tab>
         <Tab value="barcode">Этикетки</Tab>
         <Tab value="audit">Журнал аудита</Tab>
       </TabList>
@@ -212,6 +213,11 @@
           <DeliverySettings v-if="activeTab === 'delivery'" :warehouses="warehouses" />
         </TabPanel>
 
+        <!-- Android apps -->
+        <TabPanel value="apps">
+          <AppDownloads v-if="activeTab === 'apps'" />
+        </TabPanel>
+
         <!-- Barcode Labels -->
         <TabPanel value="barcode">
           <div class="barcode-tab-layout">
@@ -377,6 +383,7 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useApi } from '../composables/useApi.js'
 import { renderBarcode } from '../composables/useBarcode.js'
 import { useToast } from 'primevue/usetoast'
+import AppDownloads from '../components/AppDownloads.vue'
 import DeliverySettings from '../components/DeliverySettings.vue'
 import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'

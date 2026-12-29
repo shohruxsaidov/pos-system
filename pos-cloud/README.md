@@ -29,7 +29,7 @@ S3_SECRET_KEY=RUSTFS_SECRET_KEY
 
 ### Build
 
-Run from the repository root, because the image includes `delivery-miniapp`:
+Run from the repository root, because the image includes `delivery-miniapp` and the Android apps:
 
 ```bash
 docker build -f pos-cloud/Dockerfile -t pos-cloud .
@@ -70,6 +70,14 @@ bash rustfs/install.sh
 It can be run again safely. Keys are in `/etc/rustfs.env`; put them in pos-cloud's `.env` as `S3_ACCESS_KEY` and `S3_SECRET_KEY`, then restart pos-cloud. The bucket is created on the first upload. Photos are in `/var/lib/rustfs`; include it in backups. Logs: `journalctl -u rustfs`.
 
 If pos-cloud runs in Docker, `127.0.0.1` is the container itself: use `--network host`.
+
+---
+
+## Android apps
+
+`build.sh` in `pos-mobile-flutter` and `pos-courier-flutter` puts APKs into `releases/`, named `<app>-v<version>.apk`. pos-cloud serves the newest version of each at `/apps/admin-pos.apk` and `/apps/courier.apk`; these addresses are public and never change. Managers get QR codes for them in pos-desktop → Настройки → Приложения.
+
+To release: raise `version.txt`, run `build.sh`, commit the APK, then rebuild and redeploy the pos-cloud image. The image contains only the newest APK of each app.
 
 ---
 
@@ -218,9 +226,11 @@ To connect a shop: pos-desktop → Настройки → Доставка → e
   - `GET orders` — `{ available, mine }`; `GET today` — deliveries and money by payment method
   - `POST orders/:id/take`, `POST orders/:id/release`, `POST orders/:id/status`
 - `/delivery/images/:name` — product photos, public
+- `/apps/:id.apk` — newest Android app, public
 - `/api/delivery/pos/*` — the shop's POS backend, `X-Api-Key`
   - `POST sync` — `{ ack: [event uid], catalog? }` → `{ events, catalog_hash }`
   - `POST images` — raw JPG, PNG or WebP up to 5 MB → `{ url }`
+  - `GET apps` — `[{ id, version, size, url }]`
   - `GET orders`, `GET orders/:id`, `POST orders/:id/status`, `GET|PUT settings`
   - `GET|POST couriers`, `PUT couriers/:id`, `POST couriers/:id/login-code`, `PUT orders/:id/courier`
 

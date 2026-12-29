@@ -13,6 +13,7 @@ import reportsRoutes from './routes/reports.js'
 import deliveryRoutes from './routes/delivery.js'
 import courierRoutes from './routes/couriers.js'
 import imageRoutes from './routes/images.js'
+import appRoutes from './routes/apps.js'
 import { startDeliveryBot, stopDeliveryBot } from './services/deliveryBotService.js'
 
 const fastify = Fastify({ logger: true })
@@ -25,6 +26,7 @@ fastify.register(reportsRoutes)
 fastify.register(deliveryRoutes)
 fastify.register(courierRoutes)
 fastify.register(imageRoutes)
+fastify.register(appRoutes)
 
 // Customer mini app (delivery-miniapp, `pnpm build`). The Docker image keeps
 // the same relative path.
